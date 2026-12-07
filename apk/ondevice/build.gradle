@@ -1,0 +1,5 @@
+// 顶层只声明插件版本，具体应用在 :app
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+    id 'com.chaquo.python' version '16.0.0' apply false
+}

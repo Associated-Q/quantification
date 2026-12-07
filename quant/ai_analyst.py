@@ -7,7 +7,9 @@
 - advise() 让模型结合描述与书内段落给出动作，引用必须落到 [n]。
 
 所有结论按 (trade_date, symbol) 缓存进 DuckDB 的 ai_advice 表；同一天重复
-请求直接返回缓存。模型返回非法 JSON 时抛 AIAnalysisError，不做静默降级。
+请求直接返回缓存。国证/中证指数的收盘日线晚于大盘发布，这时缓存日期用
+分析当日（数据截止日仍写在 facts.trade_date 里）。模型返回非法 JSON 时抛
+AIAnalysisError，不做静默降级。
 """
 from __future__ import annotations
 
@@ -824,11 +826,60 @@ def is_cached(trade_date, symbol):
 
 PRICE_DRIFT_THRESHOLD = 0.015     # 现价与研判时所用价格偏离超过 1.5% 即视为过期
 
+# 国证/中证官网的日线在收盘后才发布，盘中常见「日线晚大盘一个交易日」。
+# 这两类指数允许一日的发布滞后；报价的昨收必须与日线最后收盘一致，
+# 用来排除数据源断更、漏掉交易日等真正的过期。
+EOD_LAG_PREFIXES = ("cni", "csi")
+EOD_LAG_REALTIME = "realtime"   # 国证：实时价是今天的，昨收=日线最后收盘
+EOD_LAG_CLOSE = "eod"           # 中证：没有实时价，最新报价本身就是最后一根收盘
+
+
+def _fetch_quote(sym):
+    """取实时报价；失败返回空 dict，由调用方决定能否继续。"""
+    try:
+        return realtime.fetch_quotes([sym]).get(sym) or {}
+    except Exception as e:                       # noqa: BLE001
+        logger.warning("取 %s 实时价失败，改用日线收盘价: %s", sym, e)
+        return {}
+
+
+def _eod_lag_mode(sym, df, ref, quote):
+    """判断「日线落后大盘」是否只是指数收盘数据的发布滞后，返回放行模式。
+
+    只对国证/中证指数放宽，落后不超过 5 个工作日，并满足其一：
+    - realtime：报价的昨收 = 日线最后收盘（国证有实时价，只差今天的日线）；
+    - eod：报价价 = 日线最后收盘、报价昨收 = 日线倒数第二根收盘
+      （中证只给收盘数据，报价本身就是最后一根）。
+    任何一项不满足都返回 None，按数据过期处理。
+    """
+    if not sym.startswith(EOD_LAG_PREFIXES):
+        return None
+    last = str(df["trade_date"].iloc[-1])[:10]
+    try:
+        gap = len(pd.bdate_range(last, ref, inclusive="right"))
+        px = float(quote.get("price"))
+        prev = float(quote.get("prev_close"))
+        last_close = float(df["close"].iloc[-1])
+    except (TypeError, ValueError):
+        return None
+    if gap < 1 or gap > 5 or px <= 0 or prev <= 0 or last_close <= 0:
+        return None
+    if abs(prev / last_close - 1) <= 0.005:
+        return EOD_LAG_REALTIME
+    if len(df) >= 2:
+        prev_close = float(df["close"].iloc[-2])
+        if (prev_close > 0 and abs(px / last_close - 1) <= 0.005
+                and abs(prev / prev_close - 1) <= 0.005):
+            return EOD_LAG_CLOSE
+    return None
+
 
 def _load_latest_cache(symbol):
     """取该标的最近一条研判（不限日期），返回 (trade_date, 缓存内容) 或 (None, None)。
 
-    缓存按「日线最后一根的日期」存放，与自然日不一定相同，因此不能用 today 直接查。
+    缓存默认按「日线最后一根的日期」存放；国证/中证指数日线晚于大盘时改按
+    分析当日存放，避免复用昨天用同一根日线生成的结论。因此不能用 today
+    直接查，取最新一条即可。
     """
     con = _con()
     try:
@@ -881,17 +932,27 @@ def analyze(symbol, price=None, force=False, search_query=None):
         raise AIAnalysisError(f"{sym} 无日线数据", "facts")
     trade_date = str(df["trade_date"].iloc[-1])[:10]
     ref = realtime.market_last_date()
+    quote = {}
+    lag_mode = None
     if ref and trade_date < ref:
-        # 刷新后仍落后于大盘，说明本地数据过期（停牌或拉取失败）。
-        # 用旧数据研判会给出与盘面无关的结论，这里必须硬失败。
-        raise AIAnalysisError(
-            f"{sym} 日线只更新到 {trade_date}，大盘已到 {ref}；"
-            f"本地数据过期，拒绝基于旧数据研判。", "facts")
+        quote = _fetch_quote(sym)
+        lag_mode = _eod_lag_mode(sym, df, ref, quote)
+        if lag_mode is None:
+            # 刷新后仍落后于大盘，说明本地数据过期（停牌或拉取失败）。
+            # 用旧数据研判会给出与盘面无关的结论，这里必须硬失败。
+            raise AIAnalysisError(
+                f"{sym} 日线只更新到 {trade_date}，大盘已到 {ref}；"
+                f"本地数据过期，拒绝基于旧数据研判。", "facts")
+    lagged = lag_mode is not None
+
+    # 指数收盘数据滞后时，缓存按分析当日存放：同一根日线昨天可能已经生成过
+    # 研判，若仍按日线日期存放，今天会直接返回昨天的旧结论。
+    cache_date = ref if lagged else trade_date
 
     if not force:
-        cached = _load_cache(trade_date, sym)
+        cached = _load_cache(cache_date, sym)
         if cached:
-            return {"symbol": sym, "date": trade_date, "facts": cached["facts"],
+            return {"symbol": sym, "date": cache_date, "facts": cached["facts"],
                     "description": cached["description"], "passages": cached["passages"],
                     "advice": cached["advice"], "cached": True,
                     "created_at": cached.get("created_at"),
@@ -899,15 +960,21 @@ def analyze(symbol, price=None, force=False, search_query=None):
 
     # 不传价格时用实时报价，而不是日线最后一根的收盘价：
     # 盘中（尤其涨停/大跌）用昨收会让研判完全脱离当前盘面。
-    quote = {}
     if price is None:
-        try:
-            quote = realtime.fetch_quotes([sym]).get(sym) or {}
-            price = quote.get("price")
-        except Exception as e:
-            logger.warning("取 %s 实时价失败，改用日线收盘价: %s", sym, e)
+        if not quote:
+            quote = _fetch_quote(sym)
+        price = quote.get("price")
 
     facts = collect_facts(sym, price, quote.get("prev_close"))
+    if lagged:
+        if lag_mode == EOD_LAG_CLOSE:
+            facts.setdefault("notes", []).append(
+                f"日线最后一个交易日为 {trade_date}；该指数只有收盘数据，"
+                f"最新报价即当日收盘，{ref} 的数据尚未发布。")
+        else:
+            facts.setdefault("notes", []).append(
+                f"日线最后一个交易日为 {trade_date}（指数收盘数据尚未发布到 {ref}），"
+                f"当前价格与涨跌按实时报价计算。")
     trade_date = facts["trade_date"]
     description = describe(facts)
     passages = retrieve(description, query=search_query)
@@ -916,12 +983,12 @@ def analyze(symbol, price=None, force=False, search_query=None):
 
     now = datetime.now()
     try:
-        _save_cache(trade_date, sym, facts, description, advice, passages, model)
+        _save_cache(cache_date, sym, facts, description, advice, passages, model)
     except Exception as exc:
         raise AIAnalysisError(f"写入 ai_advice 缓存失败：{type(exc).__name__}: {exc}",
                               "cache") from exc
 
-    return {"symbol": sym, "date": trade_date, "facts": facts,
+    return {"symbol": sym, "date": cache_date, "facts": facts,
             "description": description, "passages": passages, "advice": advice,
             "cached": False, "created_at": now.isoformat(),
             "elapsed_ms": round((time.perf_counter() - t0) * 1000, 1)}

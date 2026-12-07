@@ -16,6 +16,10 @@ CLUSTER_ATR = 0.30      # 同一价位簇的容差（ATR 与现价百分比取�
 ZONE_ATR = 0.25         # 加/减仓区间的半宽
 NEAR_ATR = 2.5          # 距离现价超过这么多 ATR 的支撑/压力不用于“现在加减”
 MAX_LEVELS = 4
+STOP_ATR = 1.0          # 失效位至少在加仓区下沿之下 1 ATR，否则不给加仓计划
+ZONE_GAP_ATR = 1.0      # 加仓区与减仓区中心至少隔 1 ATR，否则不设区间
+ZONE_GAP_PCT = 0.02     # 同上，现价百分比下限
+FIB_ANCHOR_MAX_BARS = 180  # 斐波那契锚点终点距今最多多少根，和预测浪的陈旧线对齐
 
 
 def _atr(df):
@@ -23,11 +27,18 @@ def _atr(df):
 
 
 def _fib_anchor(df, result):
-    """优先当前五浪，其次最近的浪组，最后最近波段。"""
+    """优先当前五浪，其次最近的浪组，最后最近波段。
+
+    浪组锚点必须足够新：终点落在 FIB_ANCHOR_MAX_BARS 根之外的，回撤位
+    与现价已无决策关系（实测有标的最旧用到 700 根前的结构）。超龄时
+    退回最近波段，调用方会在来源标签里写明。
+    """
     piv = result.get("pivots") or []
     if result.get("valid") and len(piv) == 6:
         return piv[0], piv[-1], "当前五浪"
-    groups = wave.wave_groups(df)
+    n = len(df)
+    groups = [g for g in wave.wave_groups(df)
+              if n - 1 - int(g["pivots"][-1][0]) <= FIB_ANCHOR_MAX_BARS]
     if groups:
         g = max(groups, key=lambda x: x["pivots"][-1][0])
         return g["pivots"][0], g["pivots"][-1], f"最近一组{g['degree_name']}级别五浪"
@@ -128,12 +139,17 @@ def build_levels(price, atr, day_df, week_df, day_wave, week_wave, gann=None):
             "distance_atr": round(abs(avg - price) / atr, 2) if atr else None,
         })
 
-    support = sorted([x for x in out if x["price"] < price],
-                     key=lambda x: price - x["price"])[:MAX_LEVELS]
-    resistance = sorted([x for x in out if x["price"] > price],
-                        key=lambda x: x["price"] - price)[:MAX_LEVELS]
-    return {"support": support, "resistance": resistance, "atr": round(float(atr), 3)
-            if atr else None, "cluster_tol": round(tol, 3)}
+    support_all = sorted([x for x in out if x["price"] < price],
+                         key=lambda x: price - x["price"])
+    resistance_all = sorted([x for x in out if x["price"] > price],
+                            key=lambda x: x["price"] - price)
+    # support/resistance 只留最近的几档给展示；support_all 保留完整序列，
+    # 失效位搜索需要往下够 1 ATR，只看最近 4 档会永远够不着。
+    return {"support": support_all[:MAX_LEVELS],
+            "resistance": resistance_all[:MAX_LEVELS],
+            "support_all": support_all, "resistance_all": resistance_all,
+            "atr": round(float(atr), 3) if atr else None,
+            "cluster_tol": round(tol, 3)}
 
 
 def _zone(level, price, atr):
@@ -144,18 +160,54 @@ def _zone(level, price, atr):
             "distance_atr": level["distance_atr"]}
 
 
+def _clip_zone(zone, price, side):
+    """加仓区上沿不高于现价、减仓区下沿不低于现价。
+
+    区间是「回踩到哪」或「反弹到哪」的触发带，伸到现价另一侧没有意义：
+    那已经是发生过、或者根本不是回踩的行情。
+    """
+    p = round(float(price), 3)
+    if side == "add" and zone["high"] > p:
+        zone["high"] = p
+    elif side == "reduce" and zone["low"] < p:
+        zone["low"] = p
+    return zone
+
+
+def _structural_stop(zone, levels, atr):
+    """加仓区下方至少 STOP_ATR 倍 ATR 处最近的结构支撑；找不到返回 None。
+
+    失效位不能贴着加仓区下沿（那等于一次正常回踩就触发止损）。这里在
+    现价簇之下留出 1 ATR 的噪声带，取带下最近的一档真实支撑；带下没有
+    结构支撑时返回 None，调用方不给加仓计划。
+    """
+    limit = zone["low"] - STOP_ATR * (atr or 0.0)
+    pool = levels.get("support_all") or levels.get("support") or []
+    below = [x for x in pool if x["price"] <= limit]
+    if not below:
+        return None
+    return max(below, key=lambda x: x["price"])
+
+
+def _zones_conflict(add, reduce, price, atr):
+    """加减仓区相交，或两者中心间隔不足 1 ATR / 现价 2%。
+
+    同时给出贴在一起的两个区间，文案会变成「回踩这里加、反弹那里减」，
+    而两个区间重叠甚至都覆盖现价，执行时互相打架。宁可不给区间。
+    """
+    if not (add and reduce):
+        return False
+    if add["high"] >= reduce["low"]:
+        return True
+    return (reduce["price"] - add["price"]) < max(
+        ZONE_GAP_ATR * (atr or 0.0), price * ZONE_GAP_PCT)
+
+
 def _pick(levels, price, atr, side, min_strength=2.0, max_atr=NEAR_ATR):
     near = [x for x in levels[side]
             if x["distance_atr"] is not None and x["distance_atr"] <= max_atr]
     strong = [x for x in near if x["strength"] >= min_strength]
     return (strong or near or [None])[0]
-
-
-def _stop_below(levels, zone_price):
-    below = [x for x in levels["support"] if x["price"] < zone_price]
-    if not below:
-        return None
-    return max(below, key=lambda x: x["strength"])
 
 
 def _long_plan(levels, price, atr, analysis, week_wave):
@@ -167,10 +219,14 @@ def _long_plan(levels, price, atr, analysis, week_wave):
         reasons.append("月线 MA12>MA24")
     elif m_up is False:
         reasons.append("月线 MA12<MA24")
+    elif month.get("state") == "走平":
+        reasons.append(f"月线走平（MA12/MA24 差 {month.get('spread', 0):+.2f}%）")
     if w_up is True:
         reasons.append("周线 MA20>MA60")
     elif w_up is False:
         reasons.append("周线 MA20<MA60")
+    elif week.get("state") == "走平":
+        reasons.append(f"周线走平（MA20/MA60 差 {week.get('spread', 0):+.2f}%）")
     wave_up = None
     if (week_wave or {}).get("valid"):
         wave_up = week_wave.get("direction") == "上升"
@@ -192,43 +248,56 @@ def _long_plan(levels, price, atr, analysis, week_wave):
     add = reduce = stop = None
     if bias == "偏多":
         at = _pick(levels, price, atr, "support", 2.0, 3.0)
+        add_zone = None
         if at is None:
             action = "持有，等新的支撑形成后再加"
         else:
-            add = _zone(at, price, atr)
-            if at["distance_atr"] is not None and at["distance_atr"] > 2.0:
-                action = f"不追高，等回踩 {at['price']} 附近再分批加"
+            add_zone = _clip_zone(_zone(at, price, atr), price, "add")
+            stop_level = _structural_stop(add_zone, levels, atr)
+            if stop_level is None:
+                add_zone = None
+                action = (f"回踩 {at['price']} 附近下方 1 ATR 内没有失效位，"
+                          "回踩容错太小，暂不设加仓区")
             else:
-                action = f"回踩 {at['price']} 附近且收盘不破，可分批加仓"
-            low = _stop_below(levels, at["price"])
-            stop = {"price": low["price"] if low else add["low"],
-                    "why": "收盘跌破则本次加仓失效" if low else "跌破加仓区下沿失效"}
+                if at["distance_atr"] is not None and at["distance_atr"] > 2.0:
+                    action = f"不追高，等回踩 {at['price']} 附近再分批加"
+                elif add_zone["high"] >= round(price, 3):
+                    action = f"现价已在 {at['price']} 支撑附近，收盘不破可分批次加"
+                else:
+                    action = f"回踩 {at['price']} 附近且收盘不破，可分批加仓"
+                stop = {"price": stop_level["price"], "why": "收盘跌破则本次加仓失效"}
         res = _pick(levels, price, atr, "resistance", 2.0, 3.0)
-        if res:
-            reduce = _zone(res, price, atr)
-            action += f"；反弹到 {res['price']} 附近先减一部分，不追高"
+        reduce_zone = _clip_zone(_zone(res, price, atr), price, "reduce") if res else None
+        if _zones_conflict(add_zone, reduce_zone, price, atr):
+            # 两个区间贴在一起时只保留趋势方向的加仓区：减仓位就在加仓区
+            # 上方 0.3 ATR 内，再提示「反弹先减」会变成一买一卖互相打架。
+            add, reduce = add_zone, None
+            action += "；支撑与压力过近（不足 1 ATR），反弹暂不提示减仓"
+            reasons.append("支撑与压力过近，只保留回踩加仓区")
+        else:
+            add, reduce = add_zone, reduce_zone
+            if reduce_zone:
+                action += f"；反弹到 {res['price']} 附近先减一部分，不追高"
     elif bias == "偏空":
         at = _pick(levels, price, atr, "resistance", 2.0, 3.0)
         if at:
-            reduce = _zone(at, price, atr)
+            reduce = _clip_zone(_zone(at, price, atr), price, "reduce")
             action = f"反弹至 {at['price']} 附近分批减仓；收盘站上则暂停减仓"
             stop = {"price": at["price"], "why": "收盘站上则空头计划失效"}
         else:
             action = "反弹减仓，但不追空；等压力位确认"
     else:
+        # 方向分歧时只报观察区间，不给可执行的加/减仓区：文案说观望，
+        # 条件清单却写「回踩加仓」，前端渲染出来就是自相矛盾的指令。
         action = "观望；等周线与月线方向一致后再决定加或减"
         sup = _pick(levels, price, atr, "support", 2.0, 2.0)
         res = _pick(levels, price, atr, "resistance", 2.0, 2.0)
-        if sup and res and (res["price"] - sup["price"]) < max(1.0 * (atr or 0.0),
-                                                             price * 0.02):
+        narrow = (sup and res and
+                  (res["price"] - sup["price"]) < max(1.0 * (atr or 0.0), price * 0.02))
+        if narrow:
             action += "；支撑与压力过近，区间太窄，等方向选择"
-        else:
-            if sup:
-                add = _zone(sup, price, atr)
-            if res:
-                reduce = _zone(res, price, atr)
-            if sup and res:
-                action += f"，区间参考 {sup['price']} ~ {res['price']}"
+        elif sup and res:
+            action += f"，区间参考 {sup['price']} ~ {res['price']}"
 
     return {"bias": bias, "action": action, "why": "；".join(reasons) or "周期数据不足",
             "add_zone": add, "reduce_zone": reduce, "stop": stop,
@@ -263,31 +332,43 @@ def _short_plan(levels, price, atr, day_wave, gann):
             reasons.append("MA20<MA60")
 
     g = (gann or {}).get("current") or {}
-    side = g.get("side") or 0
-    score += 0.5 * side
-    if side:
-        reasons.append(f"江恩：{g.get('head', '')}")
+    # 江恩 7 循环实测没有显著方向优势（见 gann7 的统计口径），只做时间提示，
+    # 不计入短线方向分；方向仍由日线浪型与 MA20/MA60 决定。
+    if g.get("head"):
+        reasons.append(f"江恩窗口（仅时间提示，不计方向）：{g.get('head')}")
 
     bias = "偏多" if score >= 1.0 else ("偏空" if score <= -1.0 else "分歧")
     add = reduce = stop = None
     if bias == "偏多":
         at = _pick(levels, price, atr, "support", 1.5, 1.8)
+        add_zone = None
         if at:
-            add = _zone(at, price, atr)
-            action = f"不追高；回踩 {at['price']} 且收盘不破可短加"
-            low = _stop_below(levels, at["price"])
-            stop = {"price": low["price"] if low else add["low"],
-                    "why": "跌破短加支撑失效"}
+            add_zone = _clip_zone(_zone(at, price, atr), price, "add")
+            stop_level = _structural_stop(add_zone, levels, atr)
+            if stop_level is None:
+                add_zone = None
+                action = f"偏多但 {at['price']} 下方 1 ATR 内没有失效位，不设短加区"
+            else:
+                if add_zone["high"] >= round(price, 3):
+                    action = f"现价已在 {at['price']} 支撑附近，收盘不破可短加"
+                else:
+                    action = f"不追高；回踩 {at['price']} 且收盘不破可短加"
+                stop = {"price": stop_level["price"], "why": "跌破短加支撑失效"}
         else:
             action = "偏多但离支撑较远，等回踩，不追高"
         res = _pick(levels, price, atr, "resistance", 1.5, 1.5)
-        if res:
-            reduce = _zone(res, price, atr)
-            action += f"；接近 {res['price']} 先减"
+        reduce_zone = _clip_zone(_zone(res, price, atr), price, "reduce") if res else None
+        if _zones_conflict(add_zone, reduce_zone, price, atr):
+            add, reduce = add_zone, None
+            action += "；支撑与压力过近，反弹暂不提示短减"
+        else:
+            add, reduce = add_zone, reduce_zone
+            if reduce_zone:
+                action += f"；接近 {res['price']} 先减"
     elif bias == "偏空":
         at = _pick(levels, price, atr, "resistance", 1.5, 1.8)
         if at:
-            reduce = _zone(at, price, atr)
+            reduce = _clip_zone(_zone(at, price, atr), price, "reduce")
             action = f"反弹至 {at['price']} 附近减；收盘站上则解除"
             stop = {"price": at["price"], "why": "收盘站上则短空失效"}
         else:
@@ -300,15 +381,32 @@ def _short_plan(levels, price, atr, day_wave, gann):
             action = "支撑与压力过近，区间太窄，观望等方向"
         else:
             if sup:
-                add = _zone(sup, price, atr)
+                add = _clip_zone(_zone(sup, price, atr), price, "add")
             if res:
-                reduce = _zone(res, price, atr)
+                reduce = _clip_zone(_zone(res, price, atr), price, "reduce")
             action = (f"区间 {sup['price']} ~ {res['price']} 内高抛低吸/观望"
                       if sup and res else "方向分歧，观望")
 
     return {"bias": bias, "action": action, "why": "；".join(reasons),
             "add_zone": add, "reduce_zone": reduce, "stop": stop,
             "gann": g.get("head") or "", "gann_action": g.get("action") or ""}
+
+
+def summarize(plan):
+    """自选列表只给一个动作标签；长/短线价位与条件留在详情页。
+
+    标签由长线计划决定：偏多有可执行加仓区才算「加仓」，否则只到
+    「持有偏多」；偏空统一「减仓」；方向分歧「观望」。不在这里另算动作。
+    """
+    long_ = (plan or {}).get("long") or {}
+    bias = long_.get("bias") or "分歧"
+    if bias == "偏多":
+        action = "加仓" if long_.get("add_zone") else "持有偏多"
+    elif bias == "偏空":
+        action = "减仓"
+    else:
+        action = "观望"
+    return {"action": action}
 
 
 def build(symbol, name, day_df, week_df, price, analysis, gann, day_wave, week_wave):
@@ -370,6 +468,7 @@ def build(symbol, name, day_df, week_df, price, analysis, gann, day_wave, week_w
         "long": long_plan, "short": short_plan,
         "levels": {"support": levels["support"], "resistance": levels["resistance"]},
         "rule_action": rule_action,
+        "rule_score": (analysis or {}).get("score"),
         "rule_target_position": (analysis or {}).get("target_position"),
         "conditions": conditions,
         "warnings": warnings,

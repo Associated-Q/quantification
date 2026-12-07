@@ -210,18 +210,19 @@ def analyze_wave(piv: pd.DataFrame, price_now: float) -> dict:
                 "last_pivots": piv.tail(2).to_dict("records")}
 
     lp = piv.iloc[-1]
-    up_next = lp["kind"] == "L"          # 最后是低点 -> 可能向上推动
 
     # 情形A：完整五浪已经走完（最后6个转折点）
     if len(piv) >= 6:
         p6 = piv.tail(6).to_dict("records")
-        ok, notes = _impulse_ok(p6, up_next)
+        # 五浪上涨（L-H-L-H-L-H）结束于高点 H；五浪下跌（H-L-H-L-H-L）结束于低点 L
+        up_impulse = lp["kind"] == "H"
+        ok, notes = _impulse_ok(p6, up_impulse)
         if ok:
             w = 5
-            return {"state": f"推动浪第{w}浪结束（{'上涨' if up_next else '下跌'}）",
+            return {"state": f"推动浪第{w}浪结束（{'上涨' if up_impulse else '下跌'}）",
                     "detail": "；".join(notes) or "五浪结构成立",
                     "invalid": float(p6[0]["price"]), "alts": [],
-                    "label_code": float(w if up_next else -w), "last_pivots": p6[-2:]}
+                    "label_code": float(w if up_impulse else -w), "last_pivots": p6[-2:]}
 
     # 情形B：推动浪进行中（最后4个转折点，处于浪3或浪4）
     p4 = piv.tail(4).to_dict("records")
@@ -289,11 +290,16 @@ def hexagram(ts: pd.Timestamp) -> dict:
     lower = s2 % 8 or 8
     moving = s2 % 6 or 6
 
-    bits = list(TRIGRAM_BITS[lower])
-    changed = bits.copy()
-    changed[moving - 1] = 1 - changed[moving - 1]
-    val = changed[2] * 4 + changed[1] * 2 + changed[0]
-    lower2 = 8 - val
+    def _flip_trigram(trigram_num: int, line_idx: int) -> int:
+        bits = list(TRIGRAM_BITS[trigram_num])
+        bits[line_idx] = 1 - bits[line_idx]
+        val = bits[2] * 4 + bits[1] * 2 + bits[0]
+        return 8 - val
+
+    if moving <= 3:
+        upper2, lower2 = upper, _flip_trigram(lower, moving - 1)
+    else:
+        upper2, lower2 = _flip_trigram(upper, moving - 4), lower
 
     return {
         "date": ts.strftime("%Y-%m-%d"),
@@ -304,6 +310,6 @@ def hexagram(ts: pd.Timestamp) -> dict:
         "upper_num": upper, "lower_num": lower,
         "moving": moving,
         "name": HEX_NAMES[upper][lower],
-        "changed_name": HEX_NAMES[upper][lower2],
+        "changed_name": HEX_NAMES[upper2][lower2],
         "seed": f"年支{branch}+月{month}+日{day}+时9={s2}",
     }

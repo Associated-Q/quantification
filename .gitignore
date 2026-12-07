@@ -39,6 +39,9 @@ _distill/rag/*.bak
 _distill/rag/_tmp_*
 _distill/rag/*_out.txt
 _distill/rag/*.log
+_distill/rag/bm25_tokens.pkl*
 
-# ---- 编辑器 ----
+# ---- 编辑器与本地工具状态 ----
 .vscode/
+.workbuddy/
+shot.png

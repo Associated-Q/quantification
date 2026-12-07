@@ -153,8 +153,9 @@ def analyze(df: pd.DataFrame, price: float | None = None, cite=None):
 
     # ---- b5 斐波那契回撤 ----
     win = df.iloc[-60:]
-    lo_i, hi_i = win["low"].idxmin(), win["high"].idxmax()
-    if lo_i < hi_i:
+    lo_pos = int(win["low"].to_numpy(float).argmin())
+    hi_pos = int(win["high"].to_numpy(float).argmax())
+    if lo_pos < hi_pos:
         lo, hi = float(win["low"].min()), float(win["high"].max())
         if hi > lo:
             retr = (hi - px) / (hi - lo)
@@ -171,10 +172,14 @@ def analyze(df: pd.DataFrame, price: float | None = None, cite=None):
             f"浪1/3/5 终点 {w['wave_ends']['浪1']}/{w['wave_ends']['浪3']}/{w['wave_ends']['浪5']}；"
             f"转折阈值 {int(w['threshold_pct'] * 100)}%，启发式划分")
     else:
-        why = w.get("why")
-        if not why:
-            bad = [k for k, ok in w["rules"].items() if not ok]
-            why = "推动浪三条规则未全部成立：" + "、".join(f"{b}不成立" for b in bad)
+        if w.get("valid") and not w.get("sid"):
+            why = ("五浪结构成立但为失败五浪（浪5 未有效创新极值），"
+                   "只作形态提示，不参与方向投票")
+        else:
+            why = w.get("why")
+            if not why:
+                bad = [k for k, ok in (w.get("rules") or {}).items() if not ok]
+                why = "推动浪三条规则未全部成立：" + "、".join(f"{b}不成立" for b in bad)
         skipped.append({"rule": "波浪结构", "book": "b5", "why": why})
 
     # ---- 书中不适用于单一标的的规则，明确列出 ----

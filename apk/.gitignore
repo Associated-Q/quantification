@@ -1,0 +1,14 @@
+# Android 构建产物与密钥（本文件位于 apk/ 内，模式相对本目录，不能再带 apk/ 前缀）
+build/
+bin/
+.keystore/
+.toolchain/
+ondevice/.gradle/
+ondevice/build/
+ondevice/.vendor-wheels/
+ondevice/local.properties
+ondevice/app/src/main/python/server/
+
+# 调试抓取与批量截图产物（体积大，可由 apk/tools/ 脚本重新生成）
+dtest*/
+screenshots/

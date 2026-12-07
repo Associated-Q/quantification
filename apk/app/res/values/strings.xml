@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">技术分析</string>
+    <string name="setup_title">连接后端服务</string>
+    <string name="setup_hint">界面在手机上，计算在电脑上。\n请先在电脑运行 web\\start.bat，然后填地址：\n\n模拟器访宿主机用 10.0.2.2\n真机用电脑局域网 IP（启动需 --host 0.0.0.0）</string>
+</resources>

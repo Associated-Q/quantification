@@ -21,9 +21,10 @@ TURN_PCT = 0.02           # 浪5后反转的确认幅度
 MIN_SPAN_PCT = 0.08       # 结构总跨度至少为现价的 8%
 MIN_SPAN_ATR = 2.5        # 结构总跨度至少为 2.5 倍 ATR
 MIN_SPAN_RANGE = 0.45     # 结构总跨度至少为近 120 日振幅的 45%
-R2_MIN, R2_MAX = 0.236, 0.95   # 浪2 回撤区间
-R4_MIN, R4_MAX = 0.10, 0.618   # 浪4 回撤区间（仅标准推动浪）
+R2_MIN, R2_MAX = 0.236, 0.786  # 浪2 回撤区间：超过 78.6% 已经不是"回踩"而是重新定价
+R4_MIN, R4_MAX = 0.10, 0.500   # 浪4 回撤区间：超过 50% 基本回到浪2 附近，画出来是震荡
 W3_DOMINANCE = 1.2        # 浪3 至少为浪1/浪5 中较长者的 1.2 倍（仅标准推动浪）
+MIN_W5_MARGIN = 0.01      # 浪5 至少要越过浪3 极值这么多（按绝对值）才算创新极值
 AMBIGUITY_RATIO = 0.75    # 第二组合法结构的跨度达到首选组的 75% 即视为数法不唯一
 FIB_RATIOS = (0.236, 0.382, 0.5, 0.618, 0.786)   # 回撤位，用于判断支撑/压力
 DEGREE_NAMES = ("小", "中", "大")
@@ -91,15 +92,52 @@ def _atr(df, n=14):
     return float(tr.ewm(alpha=1 / n, adjust=False).mean().iloc[-1])
 
 
+def _bar_days(df):
+    """用 trade_date 的中位间隔估算 K 线周期（天）；没有日期列时按日线处理。"""
+    col = "trade_date" if "trade_date" in df.columns else (
+        "date" if "date" in df.columns else None)
+    if not col:
+        return 1.0
+    try:
+        d = pd.to_datetime(df[col], errors="coerce")
+        delta = d.diff().dt.days.dropna()
+    except (TypeError, ValueError):
+        return 1.0
+    delta = delta[delta > 0]
+    if delta.empty:
+        return 1.0
+    try:
+        return float(delta.median())
+    except TypeError:
+        return 1.0
+
+
+def _pct_bounds(df):
+    """ZigZag 阈值的上下限随 K 线周期放宽。
+
+    日线 3%~8% 套到周线会把阈值夹死：周线 2.5×ATR/价 实测中位数约 26%，
+    被 8% 上限截断后，数出来的「周线浪」其实是日线小级别。月线再放宽一档。
+    只有真实日期能给周期信息；没有 trade_date 的调用（测试、部分计算）
+    仍按日线口径，行为不变。
+    """
+    days = _bar_days(df)
+    if days <= 2:
+        return 0.03, 0.08
+    if days <= 10:
+        return 0.06, 0.25
+    return 0.12, 0.45
+
+
 def _scan_pcts(df):
     """按 ATR 选基础阈值，最多看相邻一档，避免多档全扫的假阳性。"""
     cur = float(df["close"].iloc[-1])
     a = _atr(df)
+    lo, hi = _pct_bounds(df)
     if cur <= 0 or not pd.notna(a):
-        base = 0.05
+        base = min(hi, max(lo, 0.05))
     else:
-        base = min(0.08, max(0.03, MIN_SPAN_ATR * a / cur))
-    return sorted({round(base, 3), round(min(0.08, base * 1.5), 3)})
+        base = min(hi, max(lo, MIN_SPAN_ATR * a / cur))
+    return sorted({round(base, 3), round(min(hi, base * 1.5), 3)})
 
 
 def _legs(p, up):
@@ -156,16 +194,21 @@ def _structure(p, up):
 
 
 def _ratios(p, up):
-    """返回 (浪2回撤, 浪4回撤, 浪5是否创新极值, 三段推动长度)。"""
+    """返回 (浪2回撤, 浪4回撤, 浪5是否有效创新极值, 三段推动长度)。
+
+    创新极值要求越过浪3 终点至少 MIN_W5_MARGIN（按绝对值），避免差一个
+    tick 的「平头」被当成新极值：那正是失败五浪最常见的形态。
+    """
     (w1, w3, w5), (p0, p1, p2, p3, p4, p5) = _legs(p, up)
+    margin = MIN_W5_MARGIN * abs(p3)
     if up:
         r2 = (p1 - p2) / w1 if w1 else None
         r4 = (p3 - p4) / w3 if w3 else None
-        newext = p5 > p3
+        newext = p5 > p3 + margin
     else:
         r2 = (p2 - p1) / w1 if w1 else None
         r4 = (p4 - p3) / w3 if w3 else None
-        newext = p5 < p3
+        newext = p5 < p3 - margin
     return r2, r4, newext, (w1, w3, w5)
 
 
@@ -205,7 +248,11 @@ def _result(best, cur, n, alternatives):
     p0, p1, p2, p3, p4, p5 = vals
     bars_since = best["bars_since"]
     turned = (cur < p5 * (1 - TURN_PCT)) if up else (cur > p5 * (1 + TURN_PCT))
-    if up:
+    if best["failed"]:
+        # 失败五浪（浪5 未有效创新极值）只作形态提示：把它投成与原结构
+        # 相反的方向票，等于用一条「结构没走完」的观察去支持反转。
+        sid = None
+    elif up:
         sid = -1 if turned else 1
     else:
         sid = 1 if turned else -1
@@ -224,6 +271,21 @@ def _result(best, cur, n, alternatives):
                           "浪3": round(p3, 3), "浪4": round(p4, 3), "浪5": round(p5, 3)},
             "price": round(cur, 3), "threshold_pct": best["pct"],
             "scanned_pivots": n}
+
+
+def _rule_fail_text(up, rules):
+    """把没通过的铁律翻成一句能读的话，替代「XX不成立」这种机翻。"""
+    out = []
+    for name, ok in rules.items():
+        if ok:
+            continue
+        if name.startswith("浪2"):
+            out.append("浪2 已越过浪1 起点" if up else "浪2 已涨过浪1 起点")
+        elif name.startswith("浪4"):
+            out.append("浪4 回到了浪1 的价格区")
+        elif name.startswith("浪3"):
+            out.append("浪3 是两段推动浪里更短的那段")
+    return "；".join(out) or "比例不合"
 
 
 def analyze_wave(df: pd.DataFrame, pct=None, scan=12):
@@ -262,7 +324,8 @@ def analyze_wave(df: pd.DataFrame, pct=None, scan=12):
             bars_since = n - 1 - p[-1][0]
             if pattern is None:
                 if failed is None or bars_since < failed["bars_since"]:
-                    failed = {"bars_since": bars_since, "rules": rules, "pivots": p}
+                    failed = {"bars_since": bars_since, "rules": rules, "pivots": p,
+                              "up": up, "vals": vals}
                 continue
 
             span = max(vals) - min(vals)
@@ -306,21 +369,34 @@ def analyze_wave(df: pd.DataFrame, pct=None, scan=12):
             candidates.append(item)
 
     if not candidates:
-        if stale:
-            best = min(stale, key=lambda c: c["bars_since"])
-            return {"ok": True, "valid": False, "rules": best["rules"],
-                    "why": best["why"],
-                    "pivots": [(int(i), round(float(v), 3)) for i, v, _ in best["pivots"]]}
+        best_stale = min(stale, key=lambda c: c["bars_since"]) if stale else None
+        # 眼前这段 6 个转折点如果只是没过铁律，比「很久以前那组有效结构」更值得说：
+        # 直接把不成立的原因讲清楚，并把这 6 个点交给前端画成灰色候选。
+        if failed is not None and (best_stale is None
+                                   or failed["bars_since"] <= best_stale["bars_since"]):
+            p = failed["pivots"]
+            v0, v5 = float(p[0][1]), float(p[-1][1])
+            txt = _rule_fail_text(failed["up"], failed["rules"])
+            return {"ok": True, "valid": False, "rules": failed["rules"],
+                    "why": f"最近 6 个转折点是一段 5 段{'上涨' if failed['up'] else '下跌'}"
+                           f"（{v0:.3f} → {v5:.3f}），但不构成推动浪：{txt}",
+                    "pivots": [(int(i), round(float(v), 3)) for i, v, _ in p]}
+        if best_stale is not None:
+            return {"ok": True, "valid": False, "rules": best_stale["rules"],
+                    "why": best_stale["why"],
+                    "pivots": [(int(i), round(float(v), 3))
+                               for i, v, _ in best_stale["pivots"]]}
         if rejects:
             best = min(rejects, key=lambda c: c["bars_since"])
             return {"ok": True, "valid": False, "rules": best["rules"],
                     "why": "最近候选五浪未通过级别/比例校验：" + best["why"],
                     "pivots": [(int(i), round(float(v), 3)) for i, v, _ in best["pivots"]]}
         if failed is not None:
-            bad = [k for k, v in failed["rules"].items() if not v]
             return {"ok": True, "valid": False, "rules": failed["rules"],
-                    "why": "最近一组五浪划分不成立：" + "、".join(f"{b}不成立" for b in bad),
-                    "pivots": [(int(i), round(float(v), 3)) for i, v, _ in failed["pivots"]]}
+                    "why": "最近一组五浪划分不成立："
+                           + _rule_fail_text(failed["up"], failed["rules"]),
+                    "pivots": [(int(i), round(float(v), 3))
+                               for i, v, _ in failed["pivots"]]}
         return {"ok": False, "why": "最近转折点方向不构成五段式结构"}
 
     dirs = {c["up"] for c in candidates}
@@ -373,7 +449,7 @@ def last_swing(df):
     return None
 
 
-def wave_groups(df, strict=True):
+def wave_groups(df, strict=True, trend_only=True):
     """按小/中/大三个级别扫描整段 K 线，返回所有成立的五浪结构。
 
     与 analyze_wave 的分工：
@@ -385,13 +461,20 @@ def wave_groups(df, strict=True):
 
     strict=False 时只校验结构规则、不校验浪2/浪4 回撤与浪3 比例，用于展示
     更多边缘结构；默认 True，与评分口径保持一致。
+
+    trend_only=True（默认）额外要求「像趋势」：必须是标准推动浪（浪4 不与浪1
+    重叠），且浪5 要越过浪3。终结楔形与失败五浪虽然合法，但画在图上就是一段
+    来回震荡，混在彩色浪组里会让人误以为那是推动浪——它们退到 relaxed 那一档。
     """
     if len(df) < 6:
         return []
     base = _scan_pcts(df)[0]
+    # 大级别的阈值上限跟着周期走：日线 8%×3.2≈25%（与原来一致），
+    # 周线/月线上限抬高，否则三档会被同一个 25% 削平。
+    deg_hi = min(0.60, 3.2 * _pct_bounds(df)[1])
     best = {}
     for level, mult in enumerate(DEGREE_MULTS):
-        th = round(min(0.25, max(0.02, base * mult)), 3)
+        th = round(min(deg_hi, max(0.02, base * mult)), 3)
         piv = clean_zigzag(zigzag(df["high"], df["low"], th))
         i = 0
         while i + 5 < len(piv):
@@ -407,6 +490,9 @@ def wave_groups(df, strict=True):
                 continue
             r2, r4, newext, legs = _ratios(p, up)
             if strict and _quality_reason(pattern, r2, r4, legs):
+                i += 1
+                continue
+            if trend_only and (pattern != "推动浪" or not newext):
                 i += 1
                 continue
             key = tuple(x[0] for x in p)

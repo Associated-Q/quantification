@@ -126,15 +126,21 @@ def main():
         a, b = p.iloc[-2], p.iloc[-1]
         print(f"\n最近两个已确认转折点：{a['date']:%m-%d} {a['kind']} @ {a['price']:.2f}"
               f" → {b['date']:%m-%d} {b['kind']} @ {b['price']:.2f}")
-    print(f"已确认转折点 {len(p)} 个（最后一个 idx={int(p.iloc[-1]['confirm_idx'])}，"
-          f"收盘后才可用）")
+    if len(p):
+        print(f"已确认转折点 {len(p)} 个（最后一个 idx={int(p.iloc[-1]['confirm_idx'])}，"
+              f"收盘后才可用）")
+    else:
+        print("已确认转折点 0 个")
     if w["invalid"] and w["state"] != "结构不明":
         print(f"失效点：收盘 {'跌破' if w['label_code'] >= 0 else '升破'} "
               f"{w['invalid']:.2f} → 当前结构作废")
     else:
+        lows = p[p["kind"] == "L"]["price"]
+        highs = p[p["kind"] == "H"]["price"]
+        lo_str = f"{lows.iloc[-1]:.2f}" if len(lows) else "—"
+        hi_str = f"{highs.iloc[-1]:.2f}" if len(highs) else "—"
         print(f"失效点：结构不明，无浪级失效点。结构观察位 = 低点 "
-              f"{p[p['kind'] == 'L']['price'].iloc[-1]:.2f} / 高点 "
-              f"{p[p['kind'] == 'H']['price'].iloc[-1]:.2f}")
+              f"{lo_str} / 高点 {hi_str}")
 
     # 3 江恩
     gw = gann_section(df, piv, t, DESIGNATED)

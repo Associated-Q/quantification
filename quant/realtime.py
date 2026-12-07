@@ -74,62 +74,201 @@ def resolve_symbol(query: str):
     result = None
     m = _re.fullmatch(r"(sh|sz|bj)?(\d{6})", q.lower())
     if m:
-        result = {"symbol": to_symbol(q), "code": m.group(2), "name": "", "type": ""}
+        raw = q.lower()
+        result = (_smartbox(m.group(2))
+                  or {"symbol": data_source.to_symbol(raw), "code": m.group(2), "name": "", "type": ""})
     else:
-        cands = []
-        if 2 <= len(q) <= 8 and q not in _GENERIC:
-            cands.append(q)
-        for seg in _re.split(r"[，。？！、；,:.\s]+", q):
-            if len(seg) < 2 or seg in _GENERIC:
-                continue
-            for L in range(min(8, len(seg)), 1, -1):
-                cand = seg[:L]
-                if cand not in _GENERIC and cand not in cands:
-                    cands.append(cand)
-        is_concept = any(w in q for w in _CONCEPT)
-        for cand in cands[:8]:
-            if is_concept and len(cand) < 3:      # 「凯利」这类 2 字别匹到「凯利泰」
-                continue
-            info = _smartbox(cand)
-            if not info:
-                continue
-            name = info["name"] or ""
-            # 名称要与问句有实质重合，避免「银行板块」这类泛词误配到某只个股
-            if name and (name in q or cand in name):
+        m_emb = _re.search(r"(?:(sh|sz|bj)?(\d{6}))", q.lower())
+        if m_emb:
+            code = m_emb.group(2)
+            info = _smartbox(code)
+            if info:
                 result = info
-                break
+            elif m_emb.group(1):
+                result = {"symbol": m_emb.group(1) + code, "code": code, "name": "", "type": ""}
+        if result is None:
+            cands = []
+            if 2 <= len(q) <= 8 and q not in _GENERIC:
+                cands.append(q)
+            for seg in _re.split(r"[，。？！、；,:.\s]+", q):
+                if len(seg) < 2 or seg in _GENERIC:
+                    continue
+                for L in range(min(8, len(seg)), 1, -1):
+                    cand = seg[:L]
+                    if cand not in _GENERIC and cand not in cands:
+                        cands.append(cand)
+            is_concept = any(w in q for w in _CONCEPT)
+            for cand in cands[:8]:
+                if is_concept and len(cand) < 3:      # 「凯利」这类 2 字别匹到「凯利泰」
+                    continue
+                info = _smartbox(cand)
+                if not info:
+                    continue
+                name = info["name"] or ""
+                # 名称要与问句有实质重合，避免「银行板块」这类泛词误配到某只个股
+                if name and (name in q or cand in name):
+                    result = info
+                    break
     _RESOLVE_CACHE[q] = result
     return result
 
 
+_INDEX_QUOTE_LOCK = threading.Lock()
+_INDEX_QUOTE_CACHE = {}
+_INDEX_QUOTE_FETCHED = {}     # 每只指数最后一次成功刷新的时间
+_INDEX_QUOTE_TS = 0.0
+_INDEX_QUOTE_REFRESHING = False
+INDEX_QUOTE_TTL = 60          # 官方指数行情刷新间隔：官网单次可慢到 7 秒，不必每 15 秒打一次
+INDEX_QUOTE_STALE_SECONDS = 600   # 超过 10 分钟没刷新成功就不再冒充实时价
+
+
+def _fetch_index_quotes(syms):
+    import global_source
+    fresh = {}
+    for s in syms:
+        try:
+            q = global_source.index_quote(f"{s[:3]}:{s[3:]}")
+            q["symbol"] = s
+            fresh[s] = q
+        except Exception as e:  # noqa: BLE001 — 单只指数失败不影响其他标的
+            logger.warning("%s 指数行情获取失败: %s", s, e)
+    return fresh
+
+
+def _refresh_index_quotes(syms):
+    """后台刷新；失败时保留旧值，下一次 TTL 到期再试。"""
+    global _INDEX_QUOTE_TS, _INDEX_QUOTE_REFRESHING
+    try:
+        fresh = _fetch_index_quotes(syms)
+        now = time.time()
+        with _INDEX_QUOTE_LOCK:
+            _INDEX_QUOTE_CACHE.update(fresh)
+            for s in fresh:
+                _INDEX_QUOTE_FETCHED[s] = now     # 按标记录：部分失败时没刷新的那几只保持原时间
+            _INDEX_QUOTE_TS = now
+    finally:
+        with _INDEX_QUOTE_LOCK:
+            _INDEX_QUOTE_REFRESHING = False
+
+
+def _fallback_index_quotes(syms):
+    """官网行情未就绪时用日线最后收盘兜底，标注 price_date，不冒充实时价。"""
+    out = {}
+    for s in syms:
+        try:
+            df = period_history(s, "kline_daily")
+        except Exception:  # noqa: BLE001
+            continue
+        if df is None or df.empty:
+            continue
+        last = df.iloc[-1]
+        px = float(last["close"])
+        prev = float(df["close"].iloc[-2]) if len(df) >= 2 else None
+        out[s] = {
+            "symbol": s, "code": s[3:], "name": s, "price": px,
+            "prev_close": prev, "open": None, "high": None, "low": None,
+            "change": round(px - prev, 3) if prev else None,
+            "change_pct": round((px / prev - 1) * 100, 2) if prev else None,
+            "volume": None, "realtime": False,
+            "price_date": str(last["trade_date"])[:10],
+        }
+    return out
+
+
+def _index_quotes(syms):
+    """国证/中证指数行情：不等官网，先用缓存；没有缓存时用日线收盘兜底。
+
+    首次请求立即返回日线最后收盘并在后台抓官网行情，避免自选页为一只指数
+    等 6~7 秒；之后缓存 60 秒，过期时同样先返回旧值再后台刷新。
+    """
+    global _INDEX_QUOTE_TS, _INDEX_QUOTE_REFRESHING
+    now = time.time()
+    with _INDEX_QUOTE_LOCK:
+        have = all(s in _INDEX_QUOTE_CACHE for s in syms)
+        age = now - _INDEX_QUOTE_TS
+        if have:
+            if age >= INDEX_QUOTE_TTL and not _INDEX_QUOTE_REFRESHING:
+                _INDEX_QUOTE_REFRESHING = True
+                threading.Thread(target=_refresh_index_quotes,
+                                 args=(list(syms),), daemon=True).start()
+            out = {}
+            for s in syms:
+                q = dict(_INDEX_QUOTE_CACHE[s])
+                fetched = _INDEX_QUOTE_FETCHED.get(s, _INDEX_QUOTE_TS)
+                stale_for = now - fetched
+                if stale_for > INDEX_QUOTE_STALE_SECONDS:
+                    # 官网长时间不可用：缓存价照给，但不能再标成实时价，
+                    # 并补上抓取日期，避免几小时前的价格被当成盘中价。
+                    q["realtime"] = False
+                    q["stale_seconds"] = int(stale_for)
+                    if not q.get("price_date"):
+                        q["price_date"] = time.strftime(
+                            "%Y-%m-%d", time.localtime(fetched))
+                out[s] = q
+            return out
+        if not _INDEX_QUOTE_REFRESHING:
+            _INDEX_QUOTE_REFRESHING = True
+            threading.Thread(target=_refresh_index_quotes,
+                             args=(list(syms),), daemon=True).start()
+    return _fallback_index_quotes(syms)
+
+
+def _parse_levels(parts, start):
+    """腾讯行情第 9~28 字段：买一至买五 / 卖一至卖五（价、量，量单位为手）。"""
+    out = []
+    for i in range(5):
+        j = start + 2 * i
+        try:
+            price = float(parts[j])
+            volume = float(parts[j + 1]) if parts[j + 1] else 0.0
+        except (ValueError, IndexError):
+            break
+        if price > 0:
+            out.append({"price": price, "volume": int(volume)})
+    return out
+
+
 def fetch_quotes(codes):
-    """codes 可传 510300 / sh510300；返回 {symbol: {...}}。"""
+    """codes 可传 510300 / sh510300 / 980120；返回 {symbol: {...}}。"""
     syms = [data_source.to_symbol(c) for c in codes]
     if not syms:
         return {}
-    r = requests.get(QT_URL + ",".join(syms), headers=HEADERS, timeout=15)
-    r.raise_for_status()
-    r.encoding = "gbk"
+    local = [s for s in syms if s[:2] in ("sh", "sz", "bj")]
+    indices = [s for s in syms if s[:3] in ("cni", "csi")]
     out = {}
-    for line in r.text.split(";"):
-        if "=" not in line or "~" not in line:
-            continue
-        key, val = line.split("=", 1)
-        sym = key.strip().replace("v_", "")
-        p = val.strip().strip('"').split("~")
-        if len(p) < 40 or not p[3]:
-            continue
+    if local:
         try:
-            out[sym] = {
-                "symbol": sym, "code": p[2], "name": p[1],
-                "price": float(p[3]), "prev_close": float(p[4]),
-                "open": float(p[5]), "high": float(p[33]), "low": float(p[34]),
-                "change": float(p[31]) if p[31] else 0.0,
-                "change_pct": float(p[32]) if p[32] else 0.0,
-                "volume": float(p[6]) if p[6] else 0.0,
-            }
-        except (ValueError, IndexError):
-            continue
+            r = requests.get(QT_URL + ",".join(local), headers=HEADERS, timeout=15)
+            r.raise_for_status()
+            r.encoding = "gbk"
+            for line in r.text.split(";"):
+                if "=" not in line or "~" not in line:
+                    continue
+                key, val = line.split("=", 1)
+                sym = key.strip().replace("v_", "")
+                p = val.strip().strip('"').split("~")
+                if len(p) < 40 or not p[3]:
+                    continue
+                try:
+                    out[sym] = {
+                        "symbol": sym, "code": p[2], "name": p[1],
+                        "price": float(p[3]), "prev_close": float(p[4]),
+                        "open": float(p[5]), "high": float(p[33]), "low": float(p[34]),
+                        "change": float(p[31]) if p[31] else 0.0,
+                        "change_pct": float(p[32]) if p[32] else 0.0,
+                        "volume": float(p[6]) if p[6] else 0.0,
+                        "bids": _parse_levels(p, 9),
+                        "asks": _parse_levels(p, 19),
+                        "realtime": True, "price_date": None,
+                    }
+                except (ValueError, IndexError):
+                    continue
+        except Exception:
+            if not indices:
+                raise
+            logger.warning("腾讯行情批量获取失败，仅返回指数行情")
+    if indices:
+        out.update(_index_quotes(indices))
     return out
 
 
@@ -291,11 +430,27 @@ def market_last_date(ttl: float = 600):
     return d
 
 
+# 日线每天更新；周/月线按周期末更新，国证/中证官网只发布已完结的周期。
+# 判定过期必须留一个周期的宽限，否则周线在周一到周四、月线在月中都会被视为
+# 过期，每次自选加载都重抓（实测国证周线单次 2~14 秒）。
+STALE_GRACE_DAYS = {"kline_daily": 0, "kline_weekly": 7, "kline_monthly": 31}
+
+
 def is_stale(sym, last_date, table="kline_daily"):
-    """本地最后一根K线早于大盘最新交易日即为过期。"""
+    """本地最后一根K线是否已经过期。
+
+    日线：早于大盘最新交易日即过期。
+    周/月线：参考日先减去一个周期再比较，周期内的数据算新鲜。
+    """
     ref = market_last_date()
     if ref is None or last_date is None:
         return False
+    grace = STALE_GRACE_DAYS.get(table, 0)
+    if grace:
+        try:
+            ref = str((pd.Timestamp(ref) - pd.Timedelta(days=grace)).date())
+        except (TypeError, ValueError):
+            return False
     return str(last_date)[:10] < ref
 
 

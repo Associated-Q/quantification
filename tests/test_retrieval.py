@@ -54,7 +54,8 @@ def test_qa_comment_recall(hybrid):
     cases = [c for c in CASES if all(str(x).startswith(("qa#", "comment#")) for x in c[1])]
     hit = sum(1 for q, ok, _, _ in cases if rank_of(hybrid.search(q, 5), ok))
     recall = hit / len(cases)
-    assert recall >= 0.60, f"问答/评论召回率跌到 {recall:.0%}（{hit}/{len(cases)}）"
+    # 2026-12-08 向量权重 0.2→0.1 后实测 77%（20/26），阈值相应上调
+    assert recall >= 0.70, f"问答/评论召回率跌到 {recall:.0%}（{hit}/{len(cases)}）"
 
 
 def test_gann_books_are_retrievable(hybrid):

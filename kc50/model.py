@@ -53,7 +53,7 @@ def _row(df: pd.DataFrame, p: pd.DataFrame, t: int) -> dict | None:
         lv = fib_levels(sw)["price"].to_numpy()
         fib_dist = float(np.min(np.abs(lv - close)) / atr)
     else:
-        fib_pos, fib_dist = 0.5, np.nan
+        fib_pos, fib_dist = 0.5, 0.0
 
     w = analyze_wave(p, close)
 

@@ -24,6 +24,19 @@
   .tab.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
   .view { display: none; } .view.on { display: block; }
   .bar { display: flex; gap: 10px; }
+  .codebox { position: relative; flex: 1; min-width: 200px; }
+  .codebox input { width: 100%; }
+  .suggest { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 60;
+    background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+    max-height: 280px; overflow: auto; display: none;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  .suggest.on { display: block; }
+  .suggest .s-item { padding: 9px 12px; cursor: pointer; font-size: 14px;
+    border-bottom: 1px solid var(--line); }
+  .suggest .s-item:last-child { border-bottom: 0; }
+  .suggest .s-item:hover, .suggest .s-item.on { background: #1b2634; }
+  .suggest .s-code { font-family: monospace; color: var(--muted); margin-right: 8px; }
+  .suggest .s-mkt { float: right; color: var(--muted); font-size: 11.5px; }
   input[type=text] { flex: 1; padding: 11px 14px; font-size: 15px; border: 1px solid var(--line);
     border-radius: 8px; background: var(--card); color: var(--fg); outline: none; }
   input[type=text]:focus { border-color: var(--accent); }
@@ -152,12 +165,88 @@
   .pos-head { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-end; }
   .pos-stat .k { font-size: 12.5px; color: var(--muted); }
   .pos-stat .v { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .sim-card { padding: 14px; }
+  .sim-trade { display: grid; grid-template-columns: 268px minmax(0, 1fr); gap: 18px; }
+  .sim-book { background: #0e131d; border: 1px solid var(--line); border-radius: 8px;
+              padding: 10px 12px; min-width: 0; }
+  .sim-book-empty { color: var(--muted); font-size: 12.5px; text-align: center;
+                    padding: 40px 0; }
+  .sim-book .bk-head { display: flex; align-items: baseline; justify-content: space-between;
+                       gap: 8px; font-size: 14px; font-weight: 600; margin-bottom: 6px;
+                       white-space: nowrap; overflow: hidden; }
+  .sim-book .bk-head b { overflow: hidden; text-overflow: ellipsis; }
+  .sim-book .bk-head span { font-size: 12px; font-weight: 400; color: var(--muted); }
+  .sim-level { display: grid; grid-template-columns: 40px 1fr auto; align-items: center;
+               gap: 8px; padding: 3px 6px; border-radius: 4px; font-size: 12.5px;
+               cursor: pointer; font-variant-numeric: tabular-nums; }
+  .sim-level:hover { background: #18202d; }
+  .sim-level .lbl { color: var(--muted); }
+  .sim-level .p { text-align: right; }
+  .sim-level .v { color: var(--muted); min-width: 52px; text-align: right; }
+  .sim-level.ask .p { color: var(--up); }
+  .sim-level.bid .p { color: var(--down); }
+  .sim-mid { display: grid; grid-template-columns: 1fr auto; align-items: center;
+             gap: 8px; padding: 7px 6px; margin: 4px 0; border-top: 1px solid var(--line);
+             border-bottom: 1px solid var(--line); font-size: 13.5px;
+             font-variant-numeric: tabular-nums; }
+  .sim-mid .px { font-weight: 600; }
+  .sim-formbox { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .sim-sides { display: flex; gap: 8px; }
+  .sim-side { flex: 1; padding: 10px; border: 1px solid var(--line); border-radius: 8px;
+              background: transparent; color: var(--muted); font-size: 15px; font-weight: 600;
+              cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+  .sim-side.on[data-side="buy"] { background: rgba(255, 92, 92, .12); color: var(--up);
+                                  border-color: var(--up); }
+  .sim-side.on[data-side="sell"] { background: rgba(53, 196, 106, .12); color: var(--down);
+                                   border-color: var(--down); }
+  .sim-codebar { display: flex; gap: 8px; }
+  .sim-codebar input[type=text] { flex: 1; min-width: 0; }
+  .sim-codebar button { flex: none; }
+  .sim-quote-line { display: flex; gap: 10px; align-items: baseline; min-height: 18px;
+                    font-size: 12.5px; color: var(--muted); }
+  .sim-quote-line #sim-name { color: var(--fg); font-weight: 600; }
+  .sim-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .sim-fields label, .sim-cond label { display: flex; flex-direction: column; gap: 4px;
+                                       font-size: 12px; color: var(--muted); min-width: 0; }
+  .sim-k { font-size: 12px; color: var(--muted); }
+  .sim-fields input[type=text], .sim-cond input[type=text] { width: 100%; padding: 8px 10px;
+    font-size: 14px; border: 1px solid var(--line); border-radius: 7px;
+    background: #0e131d; color: var(--fg); outline: none;
+    font-variant-numeric: tabular-nums; }
+  .sim-cond select { width: 100%; padding: 8px 10px; font-size: 14px;
+    border: 1px solid var(--line); border-radius: 7px; background: #0e131d;
+    color: var(--fg); outline: none; }
+  .sim-fields input[type=text]:focus, .sim-cond input[type=text]:focus,
+  .sim-cond select:focus { border-color: var(--accent); }
+  .sim-fields input:disabled { opacity: .45; }
+  .sim-avail-row { min-height: 18px; font-size: 12.5px; }
+  .sim-fracs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .sim-fracs button { padding: 0 8px; height: 30px; font-size: 12.5px;
+                      border-color: var(--line); color: var(--muted); }
+  .sim-fracs button:hover { border-color: var(--accent); color: var(--accent); }
+  .sim-types { display: flex; gap: 8px; }
+  .sim-type { flex: 1; padding: 8px; font-size: 13px; border-radius: 7px;
+              border: 1px solid var(--line); background: transparent; color: var(--muted);
+              cursor: pointer; }
+  .sim-type.on { border-color: var(--accent); color: var(--accent);
+                 background: var(--accent-soft); }
+  .sim-submit { width: 100%; padding: 11px; font-size: 15px; font-weight: 600;
+                border-radius: 8px; border: 1px solid transparent; color: #fff;
+                cursor: pointer; letter-spacing: .08em; }
+  .sim-submit.buy { background: #b5352a; border-color: #d94a3c; }
+  .sim-submit.buy:hover { background: #c73a2e; }
+  .sim-submit.sell { background: #1d7d45; border-color: #2aa858; }
+  .sim-submit.sell:hover { background: #218a4c; }
+  .sim-cond { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+              gap: 10px; align-items: end; margin-bottom: 8px; }
+  .sim-cond button { padding: 9px 12px; font-size: 13px; }
   .cashbox { display: flex; gap: 8px; align-items: center; margin-top: 2px; }
   .cashbox input { width: 132px; flex: none; padding: 7px 10px; font-size: 14px; }
   .cashbox button { padding: 7px 12px; font-size: 12.5px; }
   .bar.barwrap { flex-wrap: wrap; }
   .bar.barwrap input { min-width: 150px; }
   .tablewrap { overflow-x: auto; }
+  .swipe-hint { display: none; }
   .hist-title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px;
                 font-size: 14px; font-weight: 600; }
   .badge.hit { background: #12301f; color: #3ddc84; }
@@ -246,6 +335,116 @@
     #toast { transition: none; }
     .state.loading::before { animation: none; }
   }
+
+  /* ==================== 窄屏 / 触屏适配 ====================
+     手机上 390~440 CSS px，桌面那套 1180 的排版会挤成一团：
+     这里把留白收紧、标签横滑、表格自己滚且首列吸左、表单按钮各占一行。
+     只影响 max-width 860 以下，桌面端一个像素都不变。 */
+  @media (max-width: 860px) {
+    .wrap { max-width: 100%; padding: 14px 12px 72px; }
+    h1 { font-size: 18px; }
+    .sub { font-size: 12px; margin-bottom: 12px; line-height: 1.5; }
+
+    /* 顶部四个标签：吸顶 + 横滑，不换行 */
+    .tabs { position: sticky; top: 0; z-index: 30; background: var(--bg);
+            margin: 0 -12px 14px; padding: 0 12px; gap: 2px;
+            overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .tabs::-webkit-scrollbar { display: none; }
+    .tab { flex: 0 0 auto; padding: 10px 12px; font-size: 13.5px; }
+
+    /* 输入行：输入框独占一行，按钮撑满 */
+    .bar { flex-wrap: wrap; }
+    .bar input[type=text] { flex: 1 1 100%; }
+    .bar button { flex: 1 1 auto; }
+    input[type=text] { font-size: 16px; }   /* 16px 以下 iOS/部分安卓会强制放大页面 */
+    button { min-height: 40px; padding: 10px 14px; font-size: 13.5px; }
+    button.mini { min-height: 30px; padding: 5px 10px; font-size: 12px; }
+
+    .opts { gap: 8px 14px; font-size: 12.5px; margin: 10px 0 2px; }
+    .chips { gap: 6px; }
+    .chip { max-width: 60vw; }
+    .card { padding: 12px; margin-bottom: 10px; }
+    .answer { padding: 12px 14px; font-size: 13.5px; }
+    .meta { gap: 8px; font-size: 12px; }
+    .text { font-size: 13.5px; }
+    .state { padding: 20px 12px; font-size: 13px; }
+
+    /* 表格：横向滚动 + 首列吸左，不然自选那 10 列没法看 */
+    .tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch;
+                 margin: 0 -2px; padding: 0 2px; }
+    table { font-size: 12.5px; overflow: visible; }
+    th, td { padding: 8px 10px; white-space: nowrap; }
+    th:first-child, td:first-child { position: sticky; left: 0; z-index: 2; background: var(--card); }
+    th:first-child { background: #182030; z-index: 3; }
+    tr.row:hover td { background: transparent; }
+    tr.row:active td { background: #172030; }
+    .badge { font-size: 11.5px; padding: 2px 8px; }
+    .wbar { width: 46px; }
+
+    /* 手机上先藏掉次要列：自选去掉涨跌额/成交量/AI 点评，持仓去掉成本/目标股数，
+       成交去掉费用。留下的都是要做判断用的，横滑也能滑到，不会一上来就挤成一坨。 */
+    .t-watch th:nth-child(5), .t-watch td:nth-child(5),
+    .t-watch th:nth-child(6), .t-watch td:nth-child(6),
+    .t-watch th:nth-child(10), .t-watch td:nth-child(10),
+    .t-pos th:nth-child(3), .t-pos td:nth-child(3),
+    .t-pos th:nth-child(8), .t-pos td:nth-child(8),
+    .t-trades th:nth-child(7), .t-trades td:nth-child(7) { display: none; }
+    .swipe-hint { display: block; font-size: 11.5px; color: var(--muted);
+                  margin: 6px 2px 0; text-align: center; opacity: .75; }
+
+    /* 详情页：底部按钮/标题都会滚走，窄屏上把「返回」钉在顶部，标签让位 */
+    body.detail-open .tabs { position: static; }
+    body.detail-open #view-detail > div:first-child {
+      position: sticky; top: 0; z-index: 40; background: var(--bg);
+      padding: 8px 0 6px; margin-bottom: 6px !important;
+    }
+    body.detail-open #view-detail > div:first-child button { width: 100%; }
+
+    /* 详情页头部与工具栏 */
+    .mtabs { gap: 6px; }
+    .mtab { flex: 1 1 0; min-width: 0; text-align: center; padding: 9px 8px;
+            font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ptabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch;
+             scrollbar-width: none; padding-bottom: 2px; }
+    .ptabs::-webkit-scrollbar { display: none; }
+    .ptab { flex: 0 0 auto; }
+    #ai-wave { margin-left: 0 !important; }
+    #chint { font-size: 11.5px; }
+    /* 竖直方向放行给浏览器滚页面，横向与双指由脚本处理 */
+    #kchart { touch-action: pan-y; }
+
+    /* 计划/统计块：单列 */
+    .plan-grid { flex-direction: column; gap: 10px; }
+    .plan-col { flex: 1 1 auto; }
+    .sim-card { padding: 10px; }
+    .sim-trade { grid-template-columns: 1fr; gap: 12px; }
+    .sim-book { order: 2; }
+    .sim-formbox { order: 1; }
+    .tfbar { gap: 10px 18px; font-size: 12.5px; padding: 10px 12px; }
+    .pos-head { gap: 14px 22px; }
+    .pos-stat .v { font-size: 18px; }
+    .cashbox input { width: 104px; }
+    .hist-title { font-size: 13px; }
+
+    /* AI 面板 */
+    .ai-panel { padding: 12px; }
+    .ai { max-width: none; }
+    .ai-line { font-size: 12.5px; gap: 8px; }
+    .ai-line .k { min-width: 58px; }
+    .ai-hsum { max-width: 62vw; }
+    .ai-summary { font-size: 13.5px; }
+    .review-line { white-space: normal; }
+    .legend { gap: 8px 12px; font-size: 11.5px; }
+    .chartbox { margin-top: 8px; }
+    #equitychart { height: 180px; }
+    #toast { left: 12px; right: 12px; top: 12px; max-width: none; }
+  }
+  @media (max-width: 400px) {
+    .tab { padding: 9px 9px; font-size: 12.5px; }
+    h1 { font-size: 17px; }
+    th, td { padding: 7px 9px; }
+    .pos-stat .v { font-size: 16px; }
+  }
 </style>
 </head>
 <body>
@@ -286,7 +485,10 @@
     <div class="note" id="watch-note"><div class="state loading">加载中…</div></div>
     <div class="groups" id="groups"></div>
     <div class="bar">
-      <input id="code" type="text" placeholder="输入代码加入自选，如 510300 / 600519">
+      <div class="codebox">
+        <input id="code" type="text" placeholder="输入代码或名称，如 510300 / 国证CXO / CS创新药">
+        <div id="code-suggest" class="suggest"></div>
+      </div>
       <button id="add">加入自选</button>
       <button id="refresh" class="ghost">刷新</button>
       <button id="review" class="ghost">AI 重新评估</button>
@@ -311,30 +513,122 @@
       </div>
     </div>
     <div id="pos-out" style="margin-top:14px"><div class="state loading">加载中…</div></div>
+
+    <div class="card" style="margin-top:18px">
+      <div class="meta"><b>基金持仓</b><span>按最新净值计算，盈亏未扣赎回费；加减仓建议按前十大持仓加权，季报有滞后</span></div>
+      <div class="bar barwrap">
+        <input id="fund-code" type="text" placeholder="基金代码或名称，如 000960">
+        <input id="fund-shares" type="text" inputmode="decimal" placeholder="持有份额">
+        <input id="fund-cost" type="text" inputmode="decimal" placeholder="成本净值">
+        <button id="fund-add">添加基金</button>
+      </div>
+    </div>
+    <div id="fund-summary" style="margin-top:14px"><div class="state loading">加载中…</div></div>
+    <div id="fund-out" style="margin-top:14px"><div class="state loading">加载中…</div></div>
   </div>
 
   <!-- 模拟盘 -->
   <div class="view" id="view-paper">
-    <div id="paper-summary"><div class="state loading">加载中…</div></div>
-    <div class="card">
-      <div class="paper-actions">
-        <button id="paper-rebalance">立即复盘</button>
-        <button id="paper-reset" class="ghost">重置</button>
-        <span class="why" id="paper-status"></span>
-      </div>
-      <div id="paper-result"></div>
+    <div class="ptabs" id="sim-tabs">
+      <div class="ptab on" data-sim="ai">AI 模拟盘</div>
+      <div class="ptab" data-sim="personal">个人模拟盘</div>
     </div>
-    <div class="card">
-      <div class="hist-title">资产曲线 <span class="why" id="paper-curve-cap"></span></div>
-      <div class="chartbox">
-        <canvas id="equitychart"></canvas>
-        <div class="chart-empty" id="paper-curve-empty">加载中…</div>
+
+    <div id="sim-ai">
+      <div id="paper-summary"><div class="state loading">加载中…</div></div>
+      <div class="card">
+        <div class="paper-actions">
+          <button id="paper-rebalance">立即复盘</button>
+          <button id="paper-reset" class="ghost">重置</button>
+          <span class="why" id="paper-status"></span>
+        </div>
+        <div id="paper-result"></div>
       </div>
+      <div class="card">
+        <div class="hist-title">资产曲线 <span class="why" id="paper-curve-cap"></span></div>
+        <div class="chartbox">
+          <canvas id="equitychart"></canvas>
+          <div class="chart-empty" id="paper-curve-empty">加载中…</div>
+        </div>
+      </div>
+      <div class="hist-title">持仓 <span class="why" id="paper-pos-cap"></span></div>
+      <div id="paper-positions"><div class="state loading">加载中…</div></div>
+      <div class="hist-title" style="margin-top:18px">最近成交 <span class="why" id="paper-trade-cap"></span></div>
+      <div id="paper-trades"><div class="state loading">加载中…</div></div>
     </div>
-    <div class="hist-title">持仓 <span class="why" id="paper-pos-cap"></span></div>
-    <div id="paper-positions"><div class="state loading">加载中…</div></div>
-    <div class="hist-title" style="margin-top:18px">最近成交 <span class="why" id="paper-trade-cap"></span></div>
-    <div id="paper-trades"><div class="state loading">加载中…</div></div>
+
+    <div id="sim-personal" hidden>
+      <div id="sim-summary"><div class="state loading">加载中…</div></div>
+      <div class="card sim-card">
+        <div class="sim-trade">
+          <div id="sim-book" class="sim-book">
+            <div class="sim-book-empty">输入代码后显示五档盘口</div>
+          </div>
+          <div class="sim-formbox">
+            <div class="sim-sides">
+              <button class="sim-side on" id="sim-buy" data-side="buy">买入</button>
+              <button class="sim-side" id="sim-sell" data-side="sell">卖出</button>
+            </div>
+            <div class="sim-codebar">
+              <input id="sim-code" type="text" autocomplete="off" placeholder="代码或名称，如 600519">
+              <button class="ghost" id="sim-lookup">查询</button>
+            </div>
+            <div class="sim-quote-line"><span id="sim-name"></span><span id="sim-quote-px"></span></div>
+            <div class="sim-fields">
+              <label><span class="sim-k">委托价</span>
+                <input id="sim-price" type="text" inputmode="decimal" placeholder="0.000"></label>
+              <label><span class="sim-k">数量</span>
+                <input id="sim-shares" type="text" inputmode="numeric" placeholder="100 的整数倍"></label>
+            </div>
+            <div class="sim-avail-row"><span id="sim-avail" class="why"></span></div>
+            <div class="sim-fracs">
+              <button class="ghost mini sim-frac" data-frac="1">全仓</button>
+              <button class="ghost mini sim-frac" data-frac="0.5">1/2</button>
+              <button class="ghost mini sim-frac" data-frac="0.333">1/3</button>
+            </div>
+            <div class="sim-types">
+              <button class="sim-type on" id="sim-limit">限价委托</button>
+              <button class="sim-type" id="sim-market">市价委托</button>
+            </div>
+            <button class="sim-submit buy" id="sim-submit">买入</button>
+          </div>
+        </div>
+      </div>
+      <div class="ptabs" id="sim-subtabs">
+        <div class="ptab on" data-simtab="positions">持仓</div>
+        <div class="ptab" data-simtab="orders">委托</div>
+        <div class="ptab" data-simtab="trades">成交</div>
+        <div class="ptab" data-simtab="conditions">条件单</div>
+        <div class="ptab" data-simtab="cash">资金流水</div>
+      </div>
+      <div id="sim-cond-form" class="card" hidden>
+        <div class="hist-title" style="margin-top:0">新增条件单</div>
+        <div class="sim-cond">
+          <label><span class="sim-k">代码</span>
+            <input id="sim-c-symbol" type="text" placeholder="如 600519"></label>
+          <label><span class="sim-k">触发条件</span>
+            <select id="sim-c-type">
+              <option value="止盈">止盈（卖）</option>
+              <option value="止损">止损（卖）</option>
+              <option value="突破">突破买入</option>
+            </select></label>
+          <label><span class="sim-k">触发价</span>
+            <input id="sim-c-trigger" type="text" inputmode="decimal" placeholder="价格"></label>
+          <label><span class="sim-k">委托方式</span>
+            <select id="sim-c-otype">
+              <option value="limit">限价委托</option>
+              <option value="market">市价委托</option>
+            </select></label>
+          <label><span class="sim-k">委托价</span>
+            <input id="sim-c-price" type="text" inputmode="decimal" placeholder="限价时填写"></label>
+          <label><span class="sim-k">数量</span>
+            <input id="sim-c-shares" type="text" inputmode="numeric" placeholder="100 的整数倍"></label>
+          <button id="sim-c-add" class="ghost">添加</button>
+        </div>
+        <div class="why">止盈：现价 ≥ 触发价；止损：现价 ≤ 触发价；突破买入：现价 ≥ 触发价。只在交易时段触发。</div>
+      </div>
+      <div id="sim-panel"></div>
+    </div>
   </div>
 
   <!-- 个股详情 -->
@@ -358,12 +652,23 @@
         <span class="ptab" data-p="m5">5分</span>
         <button id="ai-wave" class="mini ghost" type="button" style="margin-left:auto">AI 选浪</button>
         <label class="why" style="margin-left:6px;cursor:pointer;user-select:none;white-space:nowrap">
+          <input type="checkbox" id="show-forecast" checked> 预测浪
+        </label>
+        <label class="why" style="margin-left:6px;cursor:pointer;user-select:none;white-space:nowrap"
+               title="置信度为「低」的推演默认不画，勾选后显示">
+          <input type="checkbox" id="show-low-forecast"> 低置信推演
+        </label>
+        <label class="why" style="margin-left:6px;cursor:pointer;user-select:none;white-space:nowrap">
+          <input type="checkbox" id="show-levels" checked> 支撑压力
+        </label>
+        <label class="why" style="margin-left:6px;cursor:pointer;user-select:none;white-space:nowrap">
           <input type="checkbox" id="show-relaxed"> 放宽候选
         </label>
       </div>
       <canvas id="kchart" height="420"></canvas>
       <div class="legend" id="klegend"></div>
       <div class="legend wlegend" id="wlegend"></div>
+      <div class="why" id="wforecast" style="margin-top:4px"></div>
       <div class="why" id="wave-ai" style="margin-top:4px"></div>
       <div class="why" id="chint" style="margin-top:4px">滚轮缩放 · 按住或单指拖动平移 · 悬停查看数值</div>
     </div>
@@ -662,6 +967,13 @@ async function runAskStream(q, srcs) {
 
 $('#go').onclick = run;
 $('#q').addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
+/* 聚焦搜索框时后台预载向量模型，把首次检索的等待藏到输入过程中 */
+let warmSent = false;
+$('#q').addEventListener('focus', () => {
+  if (warmSent) return;
+  warmSent = true;
+  request('/api/warm', { method: 'POST' }).catch(() => {});
+});
 
 /* ---------- 自选盯盘 ---------- */
 const badgeClass = a => (a === '加仓' || a === '持有偏多') ? 'b-add'
@@ -693,6 +1005,7 @@ function renderGroups(gs) {
     el.onclick = () => {
       curGroup = Number(el.dataset.g);
       localStorage.setItem('watchGroup', curGroup);
+      watchPlanRetry = 0;   // 换组后计划补刷次数重新计，别沿用上一组耗尽的计数
       loadGroups(); loadWatch();
     };
   });
@@ -704,6 +1017,7 @@ function renderGroups(gs) {
       const r = await request('/api/groups', { method: 'POST', body: { name } });
       curGroup = r.id;
       localStorage.setItem('watchGroup', curGroup);
+      watchPlanRetry = 0;
       await loadGroups(); await loadWatch();
     } catch (e) { reportError('新建分组失败', e); }
   };
@@ -725,6 +1039,7 @@ function renderGroups(gs) {
       await request('/api/groups/' + curGroup, { method: 'DELETE' });
       curGroup = 1;
       localStorage.setItem('watchGroup', curGroup);
+      watchPlanRetry = 0;
       await loadGroups(); await loadWatch();
     } catch (e) { reportError('删除分组失败', e); }
   };
@@ -733,6 +1048,7 @@ function renderGroups(gs) {
 let watchLoaded = false;
 let watchLoading = false;
 let watchRefreshAgain = false;
+let watchPlanRetry = 0;
 
 async function loadWatch() {
   if (watchLoading) { watchRefreshAgain = true; return; }
@@ -750,11 +1066,11 @@ async function loadWatch() {
       $('#watch-out').innerHTML = stateHTML('暂无自选标的，输入代码即可添加');
     } else {
       $('#watch-out').innerHTML = `
-        <table class="ths">
+        <table class="ths t-watch">
           <thead><tr>
             <th>代码</th><th>名称</th><th class="r">最新价</th><th class="r">涨跌幅</th>
             <th class="r">涨跌额</th><th class="r">成交量</th><th>建议</th>
-            <th class="r">评分</th><th class="r">仓位</th><th>AI 点评</th><th></th>
+            <th class="r">规则分</th><th class="r">参考仓位</th><th>AI 点评</th><th></th>
           </tr></thead>
           <tbody>${items.map(rowHTML).join('')}</tbody>
         </table>`;
@@ -778,6 +1094,14 @@ async function loadWatch() {
       $('#watch-out').querySelectorAll('td.ai').forEach(td => {
         td.onclick = (e) => { e.stopPropagation(); td.classList.toggle('open'); };
       });
+    }
+    // 计划摘要在后台补算：首屏先出规则分，完成后自动刷新一次列表
+    const planPending = items.some(x => x.plan_pending);
+    if (planPending && watchPlanRetry < 3) {
+      watchPlanRetry += 1;
+      setTimeout(() => loadWatch(), 2500);
+    } else if (!planPending) {
+      watchPlanRetry = 0;
     }
     watchLoaded = true;
     $('#watch-status').textContent = `更新于 ${new Date().toLocaleTimeString('zh-CN')}` +
@@ -813,18 +1137,26 @@ function fmtVol(v) {
 function rowHTML(it) {
   const pct = it.change_pct, cls = pct > 0 ? 'up' : (pct < 0 ? 'down' : '');
   const price = it.price == null ? '—' : it.price.toFixed(3);
+  const stale = it.realtime === false
+    ? `<br><span class="why">${esc(it.price_date || '收盘')}</span>` : '';
   const pctTxt = pct == null ? '—' : (pct > 0 ? '+' : '') + pct.toFixed(2) + '%';
   const chg = it.change == null ? '—' : (it.change > 0 ? '+' : '') + it.change.toFixed(3);  const pos = it.target_position == null ? '—' : Math.round(it.target_position * 100) + '%';
   const score = it.score == null ? '—' : (it.score > 0 ? '+' : '') + it.score;
   const ai = aiComments[it.symbol] || '';
+  const plan = it.plan && !it.plan.error ? it.plan : null;
+  const planErr = it.plan && it.plan.error ? it.plan.error : '';
+  const pending = !plan && !planErr && it.plan_pending;
+  const badgeTxt = plan ? plan.action : (pending ? '计算中' : (planErr ? '计划失败' : it.action));
+  const badgeCls = plan ? badgeClass(plan.action)
+                        : ((pending || planErr) ? 'b-hold' : badgeClass(it.action));
   return `<tr data-sym="${esc(it.symbol)}" class="row">
     <td class="mono">${esc(it.code)}</td>
     <td><b>${esc(it.name)}</b></td>
-    <td class="r num ${cls}">${price}</td>
+    <td class="r num ${cls}">${price}${stale}</td>
     <td class="r num ${cls}">${pctTxt}</td>
     <td class="r num ${cls}">${chg}</td>
     <td class="r num">${fmtVol(it.volume)}</td>
-    <td><span class="badge ${badgeClass(it.action)}">${esc(it.action)}</span></td>
+    <td><span class="badge ${badgeCls}"${planErr ? ` title="${esc(planErr)}"` : ''}>${esc(badgeTxt)}</span></td>
     <td class="r num">${score}</td>
     <td class="r num">${pos}</td>
     <td class="ai" title="${esc(ai)}">${ai ? esc(ai) : '<span class="why">—</span>'}</td>
@@ -855,6 +1187,7 @@ const sameSymbol = (a, b) => {
 };
 
 let posVersion = 0, posLoading = false, posLoaded = false, posAgain = false;
+let posLast = null;
 
 async function loadPositions() {
   if (posLoading) { posAgain = true; return; }
@@ -867,8 +1200,10 @@ async function loadPositions() {
   try {
     const d = await request('/api/positions');
     if (version !== posVersion) return;
+    posLast = d;
     renderPositions(d);
     posLoaded = true;
+    loadFunds();
   } catch (e) {
     if (version !== posVersion) return;
     if (!posLoaded) {
@@ -887,10 +1222,11 @@ function renderPositions(d) {
   const cash = d && d.cash != null ? Number(d.cash) : 0;
   const market = items.reduce((sum, it) => sum + (Number(it.market_value) || 0), 0);
   const equity = d && d.equity != null ? Number(d.equity) : cash + market;
+  const incomplete = d && d.equity_complete === false;
   $('#pos-summary').innerHTML = `
     <div class="card">
       <div class="pos-head">
-        <div class="pos-stat"><div class="k">总资产</div><div class="v">¥ ${fmtMoney(equity)}</div></div>
+        <div class="pos-stat"><div class="k">证券资产${incomplete ? '（不完整）' : ''}</div><div class="v">¥ ${fmtMoney(equity)}</div></div>
         <div class="pos-stat"><div class="k">持仓市值</div><div class="v">¥ ${fmtMoney(market)}</div></div>
         <div class="pos-stat"><div class="k">现金</div>
           <div class="cashbox">
@@ -900,6 +1236,7 @@ function renderPositions(d) {
         </div>
         <div class="pos-stat"><div class="k">持仓数</div><div class="v">${items.length}</div></div>
       </div>
+      ${incomplete ? `<div class="note" style="margin-top:8px">${esc(d.warning || '部分持仓行情缺失，总资产不完整，本次不计算加减手数')}</div>` : ''}
     </div>`;
   $('#cash-save').onclick = saveCash;
   $('#cash-in').addEventListener('keydown', e => { if (e.key === 'Enter') saveCash(); });
@@ -910,7 +1247,7 @@ function renderPositions(d) {
   }
   $('#pos-out').innerHTML = `
     <div class="tablewrap">
-      <table class="ths">
+      <table class="ths t-pos">
         <thead><tr>
           <th>代码 / 名称</th><th class="r">持股数</th><th class="r">成本</th>
           <th class="r">现价</th><th class="r">市值</th><th class="r">浮动盈亏</th>
@@ -1025,6 +1362,151 @@ async function addPosition() {
 $('#pos-add').onclick = addPosition;
 ['#pos-code', '#pos-shares', '#pos-cost'].forEach(sel => {
   $(sel).addEventListener('keydown', e => { if (e.key === 'Enter') addPosition(); });
+});
+
+/* ---------- 基金持仓 ---------- */
+let fundLoaded = false;
+const fmtNav = v => (v == null || !Number.isFinite(Number(v))) ? '—' : Number(v).toFixed(4);
+const fmtShares = v => (v == null || !Number.isFinite(Number(v))) ? '—' : Number(v).toFixed(2);
+
+async function loadFunds() {
+  const sum = $('#fund-summary'), out = $('#fund-out');
+  if (!sum || !out) return;
+  if (!fundLoaded) {
+    sum.innerHTML = stateHTML('加载中…', true);
+    out.innerHTML = stateHTML('加载中…', true);
+  }
+  try {
+    const d = await request('/api/funds');
+    renderFunds(d);
+    fundLoaded = true;
+  } catch (e) {
+    if (!fundLoaded) {
+      sum.innerHTML = stateHTML('基金持仓加载失败');
+      out.innerHTML = stateHTML('基金持仓加载失败');
+    }
+    reportError('基金持仓加载失败', e);
+  }
+}
+
+function renderFunds(d) {
+  const items = Array.isArray(d && d.items) ? d.items : [];
+  const m = d && d.total_market != null ? Number(d.total_market) : 0;
+  const c = d && d.total_cost != null ? Number(d.total_cost) : 0;
+  const pnl = d && d.total_pnl != null ? Number(d.total_pnl) : 0;
+  const pct = d && d.total_pnl_pct != null ? Number(d.total_pnl_pct) : null;
+  const cls = pnl > 0 ? 'up' : (pnl < 0 ? 'down' : '');
+  const warn = d && d.complete === false
+    ? '<div class="why">部分基金净值获取失败，合计只统计成功的部分</div>' : '';
+  const equity = posLast && posLast.equity != null ? Number(posLast.equity) : null;
+  const totalAll = equity != null ? equity + m : null;
+  $('#fund-summary').innerHTML = `<div class="card"><div class="pos-head">
+      <div class="pos-stat"><div class="k">基金市值</div><div class="v">¥ ${fmtMoney(m)}</div></div>
+      <div class="pos-stat"><div class="k">持仓成本</div><div class="v">¥ ${fmtMoney(c)}</div></div>
+      <div class="pos-stat"><div class="k">浮动盈亏</div><div class="v ${cls}">${fmtSignedMoney(pnl)}</div></div>
+      <div class="pos-stat"><div class="k">盈亏率</div><div class="v ${cls}">${fmtPct(pct)}</div></div>
+      <div class="pos-stat"><div class="k">含基金总资产</div><div class="v">¥ ${fmtMoney(totalAll)}</div></div>
+    </div>${warn}</div>`;
+  if (!items.length) {
+    $('#fund-out').innerHTML = stateHTML('暂无基金持仓，先在上方添加一笔');
+    return;
+  }
+  $('#fund-out').innerHTML = `
+    <div class="tablewrap"><table class="ths">
+      <thead><tr>
+        <th>代码 / 名称</th><th class="r">份额</th><th class="r">成本净值</th>
+        <th class="r">最新净值</th><th class="r">日涨跌</th><th class="r">市值</th>
+        <th class="r">浮动盈亏</th><th>加减仓建议</th><th></th>
+      </tr></thead>
+      <tbody>${items.map(fundRowHTML).join('')}</tbody>
+    </table></div>`;
+  $('#fund-out').querySelectorAll('.fund-del').forEach(b => {
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      b.disabled = true;
+      try {
+        await request('/api/funds/' + encodeURIComponent(b.dataset.code), { method: 'DELETE' });
+        toast('已删除基金持仓');
+        await loadFunds();
+      } catch (err) { b.disabled = false; reportError('删除基金失败', err); }
+    };
+  });
+  $('#fund-out').querySelectorAll('.fund-advice').forEach(el => loadFundAdvice(el));
+}
+
+async function loadFundAdvice(el) {
+  const code = el.dataset.code;
+  try {
+    const d = await request('/api/fund/' + encodeURIComponent(code) + '/advice',
+                            { timeout: 120000 });
+    if (!d || !d.ok) {
+      const msg = (d && d.error) || '无法分析';
+      el.innerHTML = `<span class="why" title="${esc(msg)}">— 无法分析</span>`;
+      return;
+    }
+    const drivers = Array.isArray(d.drivers) ? d.drivers : [];
+    const top = drivers[0];
+    const cover = Math.round(Number(d.coverage || 0) * 100);
+    const line = top
+      ? `覆盖 ${cover}% · ${esc(top.name)} ${esc(top.action)}`
+      : `覆盖 ${cover}%`;
+    el.innerHTML = `<span class="badge ${badgeClass(d.action)}">${esc(d.action)}</span>
+      <div class="why">${line}</div>`;
+    el.title = `${d.note || ''}\n` +
+      drivers.map(x => `${x.name} ${x.weight}% ${x.action}（评分 ${x.score}）`).join('\n') +
+      `\n加权评分 ${d.score} · 方向一致 ${d.agree_pct}%`;
+  } catch (e) {
+    el.innerHTML = '<span class="why">—</span>';
+  }
+}
+
+function fundRowHTML(it) {
+  const pnl = Number(it.pnl), pct = Number(it.pnl_pct);
+  const cls = pnl > 0 ? 'up' : (pnl < 0 ? 'down' : '');
+  const day = Number(it.change_pct);
+  const dayCls = day > 0 ? 'up' : (day < 0 ? 'down' : '');
+  const note = it.error ? `<div class="why">${esc(it.error)}</div>` : '';
+  return `<tr class="row" data-code="${esc(it.code)}">
+    <td><span class="mono">${esc(it.code)}</span><br><b>${esc(it.name)}</b>${note}</td>
+    <td class="r num">${fmtShares(it.shares)}</td>
+    <td class="r num">${fmtNav(it.cost)}</td>
+    <td class="r num">${fmtNav(it.nav)}<br><span class="why">${esc(it.nav_date || '')}</span></td>
+    <td class="r num ${dayCls}">${fmtPct(it.change_pct)}</td>
+    <td class="r num">${fmtMoney(it.market_value)}</td>
+    <td class="r num ${cls}">${fmtSignedMoney(it.pnl)}<br><span class="${cls}">${fmtPct(it.pnl_pct)}</span></td>
+    <td><div class="fund-advice" data-code="${esc(it.code)}"><span class="why">计算中…</span></div></td>
+    <td><button class="ghost mini fund-del" data-code="${esc(it.code)}">删除</button></td>
+  </tr>`;
+}
+
+async function addFund() {
+  const code = $('#fund-code').value.trim();
+  const sharesRaw = $('#fund-shares').value.trim();
+  const costRaw = $('#fund-cost').value.trim();
+  if (!code) { toast('请输入基金代码或名称'); $('#fund-code').focus(); return; }
+  const shares = Number(sharesRaw);
+  if (sharesRaw === '' || !Number.isFinite(shares) || shares <= 0) {
+    toast('请输入有效的持有份额'); $('#fund-shares').focus(); return;
+  }
+  const cost = Number(costRaw);
+  if (costRaw === '' || !Number.isFinite(cost) || cost <= 0) {
+    toast('请输入有效的成本净值'); $('#fund-cost').focus(); return;
+  }
+  const btn = $('#fund-add');
+  btn.disabled = true;
+  try {
+    await request('/api/funds', { method: 'POST', body: { code, shares, cost } });
+    $('#fund-code').value = ''; $('#fund-shares').value = ''; $('#fund-cost').value = '';
+    toast('基金持仓已添加');
+    await loadFunds();
+  } catch (e) {
+    reportError('添加基金失败', e);
+  } finally { btn.disabled = false; }
+}
+
+$('#fund-add').onclick = addFund;
+['#fund-code', '#fund-shares', '#fund-cost'].forEach(sel => {
+  $(sel).addEventListener('keydown', e => { if (e.key === 'Enter') addFund(); });
 });
 
 /* ---------- 模拟盘 ---------- */
@@ -1242,7 +1724,7 @@ function renderPaperTrades(d) {
   </tr>`).join('');
   $('#paper-trades').innerHTML = `
     <div class="tablewrap">
-      <table class="ths">
+      <table class="ths t-trades">
         <thead><tr>
           <th>日期</th><th>代码 / 名称</th><th>方向</th><th class="r">股数</th>
           <th class="r">价格</th><th class="r">金额</th><th class="r">费用</th>
@@ -1412,23 +1894,467 @@ window.addEventListener('resize', () => {
   }
 });
 
+/* ---------- 个人模拟盘 ---------- */
+let simVersion = 0, simLoading = false, simAgain = false, simLoaded = false;
+let simData = null, simQuote = null, simSide = 'buy', simType = 'limit';
+let simSubTab = 'positions', simPollTimer = null;
+
+function simActive() {
+  return !$('#sim-personal').hidden && $('#view-paper').classList.contains('on');
+}
+
+function scheduleSimPoll() {
+  clearTimeout(simPollTimer);
+  if (!simActive()) return;
+  simPollTimer = setTimeout(() => { loadSim(); }, 5000);
+}
+
+async function loadSim() {
+  if (!simActive() && simLoaded) return;
+  if (simLoading) { simAgain = true; return; }
+  simLoading = true;
+  const version = ++simVersion;
+  if (!simLoaded) $('#sim-summary').innerHTML = stateHTML('加载中…', true);
+  try {
+    const d = await request('/api/sim/state');
+    if (version !== simVersion) return;
+    simData = d; simLoaded = true;
+    renderSim(d);
+    if (d.tick_error) toast('撮合异常：' + d.tick_error);
+    scheduleSimPoll();
+  } catch (e) {
+    if (!simLoaded) $('#sim-summary').innerHTML = stateHTML('个人模拟盘加载失败，请稍后重试');
+    reportError('个人模拟盘加载失败', e);
+  } finally {
+    simLoading = false;
+    if (simAgain) { simAgain = false; loadSim(); }
+  }
+}
+
+function renderSim(d) {
+  const pnl = finiteNum(d.pnl), cash = finiteNum(d.cash, 0);
+  const cls = pnl > 0 ? 'up' : (pnl < 0 ? 'down' : '');
+  $('#sim-summary').innerHTML = `<div class="card">
+    <div class="pos-head">
+      <div class="pos-stat"><div class="k">总资产</div>
+        <div class="v" style="font-size:26px">¥ ${fmtMoney(d.equity)}</div></div>
+      <div class="pos-stat"><div class="k">可用资金</div><div class="v">¥ ${fmtMoney(cash)}</div></div>
+      <div class="pos-stat"><div class="k">冻结</div><div class="v">¥ ${fmtMoney(d.frozen)}</div></div>
+      <div class="pos-stat"><div class="k">持仓市值</div><div class="v">¥ ${fmtMoney(d.market_value)}</div></div>
+      <div class="pos-stat"><div class="k">总盈亏</div>
+        <div class="v ${cls}">${fmtSignedMoney(pnl)}</div>
+        <div class="why ${cls}" style="font-size:12.5px">${fmtPct(d.pnl_pct)}</div></div>
+    </div>
+    <div class="review-line"><b>${d.market_open ? '交易时段' : '非交易时段'}</b> · 交易日 ${esc(d.session_date || '—')} · 委托只在 9:15–11:30 / 13:00–15:00 撮合${d.frozen ? ` · 冻结 ¥${fmtMoney(d.frozen)}` : ''}</div>
+    <div class="paper-actions" style="margin-top:9px">
+      <button class="ghost mini" id="sim-reset">重置资金</button>
+      <span class="why">清空持仓、委托、成交与条件单</span>
+    </div>
+  </div>`;
+  const resetBtn = $('#sim-reset');
+  if (resetBtn) resetBtn.onclick = resetSim;
+  $('#sim-panel').innerHTML =
+    simSubTab === 'positions' ? simPositionsHTML(d.positions || [])
+    : simSubTab === 'orders' ? simOrdersHTML(d.orders || [])
+    : simSubTab === 'trades' ? simTradesHTML(d.trades || [])
+    : simSubTab === 'cash' ? simCashHTML(d)
+    : simConditionsHTML(d.conditions || []);
+  $('#sim-cond-form').hidden = simSubTab !== 'conditions';
+  bindSimPanel();
+  updateSimAvail();
+}
+
+function simPositionsHTML(items) {
+  if (!items.length) return stateHTML('暂无持仓，在上方选择买入');
+  const rows = items.map(it => {
+    const c = finiteNum(it.pnl) > 0 ? 'up' : (finiteNum(it.pnl) < 0 ? 'down' : '');
+    return `<tr>
+      <td><span class="mono">${esc(it.code || '')}</span><br><b>${esc(it.name || it.symbol || '')}</b></td>
+      <td class="r num">${fmtInt(it.shares)}</td>
+      <td class="r num">${fmtInt(it.available)}</td>
+      <td class="r num">${fmtPrice(it.cost)}</td>
+      <td class="r num">${fmtPrice(it.price)}</td>
+      <td class="r num">${fmtMoney(it.market_value)}</td>
+      <td class="r num ${c}">${fmtSignedMoney(it.pnl)}<br><span class="${c}">${fmtPct(it.pnl_pct)}</span></td>
+      <td><button class="ghost mini" data-buy="${esc(it.symbol)}">买</button>
+          <button class="ghost mini" data-sell="${esc(it.symbol)}">卖</button></td>
+    </tr>`;
+  }).join('');
+  return `<div class="tablewrap"><table class="ths t-pos"><thead><tr>
+    <th>代码 / 名称</th><th class="r">持仓</th><th class="r">可用</th><th class="r">成本</th>
+    <th class="r">现价</th><th class="r">市值</th><th class="r">浮动盈亏</th><th></th>
+  </tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function simOrdersHTML(items) {
+  if (!items.length) return stateHTML('暂无委托');
+  const rows = items.map(it => {
+    const active = it.status === '待成交' || it.status === '部分成交';
+    return `<tr>
+      <td class="mono">${esc(String(it.created_at || '').replace('T', ' ').slice(5, 19))}</td>
+      <td><span class="mono">${esc(it.code || '')}</span><br><b>${esc(it.name || it.symbol || '')}</b></td>
+      <td>${sideBadge(it.side)}</td>
+      <td>${it.order_type === 'market' ? '市价' : '限价'}</td>
+      <td class="r num">${it.order_type === 'market' ? '—' : fmtPrice(it.price)}</td>
+      <td class="r num">${fmtInt(it.shares)}</td>
+      <td class="r num">${fmtInt(it.filled)}</td>
+      <td>${esc(it.status)}${it.note ? `<br><span class="why">${esc(it.note)}</span>` : ''}</td>
+      <td>${active ? `<button class="ghost mini" data-cancel="${it.id}">撤单</button>` : ''}</td>
+    </tr>`;
+  }).join('');
+  return `<div class="tablewrap"><table class="ths"><thead><tr>
+    <th>时间</th><th>代码 / 名称</th><th>方向</th><th>类型</th><th class="r">委托价</th>
+    <th class="r">委托量</th><th class="r">成交量</th><th>状态</th><th></th>
+  </tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function simTradesHTML(items) {
+  if (!items.length) return stateHTML('暂无成交');
+  const rows = items.map(it => `<tr>
+    <td class="mono">${esc(String(it.created_at || '').replace('T', ' ').slice(5, 19))}</td>
+    <td><span class="mono">${esc(it.code || '')}</span><br><b>${esc(it.name || it.symbol || '')}</b></td>
+    <td>${sideBadge(it.side)}</td>
+    <td class="r num">${fmtInt(it.shares)}</td>
+    <td class="r num">${fmtPrice(it.price)}</td>
+    <td class="r num">${fmtMoney(it.amount)}</td>
+    <td class="r num">${fmtMoney(it.fee)}</td>
+  </tr>`).join('');
+  return `<div class="tablewrap"><table class="ths t-trades"><thead><tr>
+    <th>时间</th><th>代码 / 名称</th><th>方向</th><th class="r">数量</th>
+    <th class="r">价格</th><th class="r">金额</th><th class="r">费用</th>
+  </tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function simConditionsHTML(items) {
+  if (!items.length) return stateHTML('暂无条件单');
+  const rows = items.map(it => `<tr>
+    <td class="mono">${esc(String(it.created_at || '').replace('T', ' ').slice(5, 19))}</td>
+    <td><span class="mono">${esc(it.code || '')}</span><br><b>${esc(it.name || it.symbol || '')}</b></td>
+    <td>${esc(it.trigger_type)} · ${sideBadge(it.side)}</td>
+    <td class="r num">${fmtPrice(it.trigger_price)}</td>
+    <td>${it.order_type === 'market' ? '市价' : '限价 ' + fmtPrice(it.order_price)}</td>
+    <td class="r num">${fmtInt(it.shares)}</td>
+    <td>${esc(it.status)}${it.note ? `<br><span class="why">${esc(it.note)}</span>` : ''}</td>
+    <td>${it.status === '监控中' ? `<button class="ghost mini" data-ccancel="${it.id}">取消</button>` : ''}</td>
+  </tr>`).join('');
+  return `<div class="tablewrap"><table class="ths"><thead><tr>
+    <th>时间</th><th>代码 / 名称</th><th>触发</th><th class="r">触发价</th>
+    <th>委托</th><th class="r">数量</th><th>状态</th><th></th>
+  </tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function simCashHTML(d) {
+  const items = d.trades || [];
+  const head = `<div class="why" style="margin-bottom:8px">可用 ¥${fmtMoney(d.cash)} · 冻结 ¥${fmtMoney(d.frozen)} · 持仓市值 ¥${fmtMoney(d.market_value)}</div>`;
+  if (!items.length) return head + stateHTML('暂无成交资金流水');
+  const rows = items.map(it => {
+    const fee = finiteNum(it.fee, 0) || 0;
+    const delta = it.side === 'buy' ? -(Number(it.amount) + fee) : (Number(it.amount) - fee);
+    const cls = delta >= 0 ? 'up' : 'down';
+    return `<tr>
+      <td class="mono">${esc(String(it.created_at || '').replace('T', ' ').slice(5, 19))}</td>
+      <td><span class="mono">${esc(it.code || '')}</span><br><b>${esc(it.name || it.symbol || '')}</b></td>
+      <td>${sideBadge(it.side)}</td>
+      <td class="r num ${cls}">${fmtSignedMoney(delta)}</td>
+      <td class="r num">${fmtMoney(it.fee)}</td>
+      <td>${it.side === 'buy' ? '买入扣款' : '卖出到账'}</td>
+    </tr>`;
+  }).join('');
+  return head + `<div class="tablewrap"><table class="ths"><thead><tr>
+    <th>时间</th><th>代码 / 名称</th><th>类型</th><th class="r">现金变动</th>
+    <th class="r">费用</th><th>说明</th>
+  </tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+function bindSimPanel() {
+  document.querySelectorAll('#sim-panel [data-buy]').forEach(b => {
+    b.onclick = () => { setSimSide('buy'); $('#sim-code').value = b.dataset.buy; loadSimQuote(b.dataset.buy, true); };
+  });
+  document.querySelectorAll('#sim-panel [data-sell]').forEach(b => {
+    b.onclick = () => { setSimSide('sell'); $('#sim-code').value = b.dataset.sell; loadSimQuote(b.dataset.sell, true); };
+  });
+  document.querySelectorAll('#sim-panel [data-cancel]').forEach(b => {
+    b.onclick = () => cancelSimOrder(b.dataset.cancel, b);
+  });
+  document.querySelectorAll('#sim-panel [data-ccancel]').forEach(b => {
+    b.onclick = () => cancelSimCondition(b.dataset.ccancel, b);
+  });
+}
+
+function renderSimBook(q) {
+  const asks = Array.isArray(q && q.asks) ? q.asks.slice(0, 5) : [];
+  const bids = Array.isArray(q && q.bids) ? q.bids.slice(0, 5) : [];
+  const row = (side, i, l) => {
+    const label = side === 'ask' ? `卖${i + 1}` : `买${i + 1}`;
+    return `<div class="sim-level ${side}"${l ? ` data-price="${l.price}"` : ''}>
+      <span class="lbl">${label}</span>
+      <span class="p">${l ? fmtPrice(l.price) : '—'}</span>
+      <span class="v">${l ? fmtInt(l.volume) : '—'}</span></div>`;
+  };
+  const pct = finiteNum(q && q.change_pct);
+  const pctCls = pct > 0 ? 'up' : (pct < 0 ? 'down' : '');
+  const rows = [];
+  for (let i = 4; i >= 0; i--) rows.push(row('ask', i, asks[i]));
+  rows.push(`<div class="sim-mid">
+    <span class="px ${pctCls}">${fmtPrice(q && q.price)}</span>
+    <span class="${pctCls}">${fmtPct(q && q.change_pct)}</span></div>`);
+  for (let i = 0; i < 5; i++) rows.push(row('bid', i, bids[i]));
+  $('#sim-book').innerHTML = `<div class="bk-head"><b>${esc((q && q.name) || '五档盘口')}</b>
+    <span>${esc((q && q.code) || '')} · 量/手</span></div>${rows.join('')}`;
+  $('#sim-book').querySelectorAll('[data-price]').forEach(el => {
+    el.onclick = () => {
+      if (simType !== 'limit') setSimType('limit');
+      $('#sim-price').value = Number(el.dataset.price).toFixed(3);
+      updateSimAvail();
+    };
+  });
+  const line = $('#sim-quote-px');
+  if (line) {
+    line.textContent = pct == null ? '' : `${fmtPrice(q.price)} ${fmtPct(pct)}`;
+    line.className = pctCls;
+  }
+}
+
+let simQuoteVersion = 0;
+async function loadSimQuote(symbol, resetPrice = false) {
+  const sym = String(symbol || '').trim();
+  if (!sym) return null;
+  const version = ++simQuoteVersion;
+  try {
+    const q = await request('/api/sim/quote/' + encodeURIComponent(sym));
+    // 快速切换查询时旧响应可能后到：过期响应不得覆盖代码框/盘口/委托价，
+    // 否则确认框显示 B 实际提交 A（下单读的是代码框当前值）。
+    if (version !== simQuoteVersion) return null;
+    simQuote = q;
+    $('#sim-code').value = q.symbol || sym;
+    $('#sim-name').textContent = `${q.name || ''} ${q.code || ''}`.trim();
+    renderSimBook(q);
+    if (resetPrice || !$('#sim-price').value) {
+      const best = q.asks && q.asks[0] ? q.asks[0].price : (q.bids && q.bids[0] ? q.bids[0].price : q.price);
+      $('#sim-price').value = Number(best || q.price || 0).toFixed(3);
+    }
+    updateSimAvail();
+    return q;
+  } catch (e) {
+    if (version === simQuoteVersion) reportError('查询行情失败', e);
+    throw e;
+  }
+}
+
+function updateSimAvail() {
+  const el = $('#sim-avail');
+  if (!simQuote) { el.textContent = ''; return; }
+  const px = Number($('#sim-price').value) || Number(simQuote.price) || 0;
+  if (simSide === 'buy') {
+    const max = px > 0 ? Math.floor(Number(simQuote.cash || 0) / (px * 100)) * 100 : 0;
+    el.textContent = `可买 ${fmtInt(Math.max(0, max))} 股 · 可用 ¥${fmtMoney(simQuote.cash)}`;
+  } else {
+    el.textContent = `可卖 ${fmtInt(simQuote.available)} 股 · 持仓 ${fmtInt(simQuote.shares)}`;
+  }
+}
+
+function setSimSide(side) {
+  simSide = side;
+  document.querySelectorAll('.sim-side').forEach(b => b.classList.toggle('on', b.dataset.side === side));
+  const btn = $('#sim-submit');
+  if (btn) {
+    btn.textContent = side === 'buy' ? '买入' : '卖出';
+    btn.classList.toggle('buy', side === 'buy');
+    btn.classList.toggle('sell', side === 'sell');
+  }
+  updateSimAvail();
+}
+
+function setSimType(t) {
+  simType = t;
+  $('#sim-limit').classList.toggle('on', t === 'limit');
+  $('#sim-market').classList.toggle('on', t === 'market');
+  $('#sim-price').disabled = t === 'market';
+  updateSimAvail();
+}
+
+function simFillFraction(frac) {
+  if (!simQuote) return toast('先查询标的行情');
+  if (simSide === 'buy') {
+    const px = Number($('#sim-price').value) || Number(simQuote.price) || 0;
+    if (!(px > 0)) return;
+    // 预留约 0.1% 的佣金/过户费，避免「全仓」因费用差几元被拒
+    const max = Math.floor(Number(simQuote.cash || 0) / (px * 100 * 1.001)) * 100;
+    $('#sim-shares').value = String(Math.max(0, Math.floor(max * frac / 100) * 100));
+  } else {
+    const max = Number(simQuote.available || 0);
+    $('#sim-shares').value = String(Math.max(0, Math.floor(max * frac / 100) * 100));
+  }
+}
+
+async function submitSimOrder() {
+  const sym = String($('#sim-code').value || '').trim();
+  if (!sym) return toast('请输入代码');
+  const shares = parseInt($('#sim-shares').value, 10);
+  if (!(shares > 0)) return toast('请输入数量');
+  if (simSide === 'buy' && shares % 100 !== 0) return toast('买入数量必须是 100 的整数倍');
+  let price = null;
+  if (simType === 'limit') {
+    price = Number($('#sim-price').value);
+    if (!(price > 0)) return toast('请输入委托价');
+  }
+  const label = simSide === 'buy' ? '买入' : '卖出';
+  if (!confirm(`确认${label} ${sym} ${shares} 股${simType === 'limit' ? '，委托价 ' + price.toFixed(3) : '，市价'}？`)) return;
+  const btn = $('#sim-submit');
+  btn.disabled = true;
+  try {
+    await request('/api/sim/order', {
+      method: 'POST',
+      body: { symbol: sym, side: simSide, order_type: simType, price, shares }
+    });
+    toast('委托已提交');
+    await loadSim();
+    await loadSimQuote(simQuote && simQuote.symbol ? simQuote.symbol : sym, true);
+  } catch (e) {
+    reportError('下单失败', e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function cancelSimOrder(id, btn) {
+  if (!confirm('确认撤销这笔委托？')) return;
+  btn.disabled = true;
+  try {
+    await request('/api/sim/orders/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
+    toast('已撤单');
+    await loadSim();
+  } catch (e) {
+    btn.disabled = false;
+    reportError('撤单失败', e);
+  }
+}
+
+async function addSimCondition() {
+  const sym = String($('#sim-c-symbol').value || '').trim();
+  if (!sym) return toast('请输入条件单代码');
+  const type = $('#sim-c-type').value;
+  const side = type === '突破' ? 'buy' : 'sell';
+  const trigger = Number($('#sim-c-trigger').value);
+  if (!(trigger > 0)) return toast('请输入触发价');
+  const otype = $('#sim-c-otype').value;
+  let price = null;
+  if (otype === 'limit') {
+    price = Number($('#sim-c-price').value);
+    if (!(price > 0)) return toast('限价条件单需要填写委托价');
+  }
+  const shares = parseInt($('#sim-c-shares').value, 10);
+  if (!(shares > 0)) return toast('请输入数量');
+  try {
+    await request('/api/sim/condition', {
+      method: 'POST',
+      body: { symbol: sym, side, trigger_type: type, trigger_price: trigger,
+              order_type: otype, price, shares }
+    });
+    toast('条件单已添加');
+    $('#sim-c-trigger').value = ''; $('#sim-c-price').value = ''; $('#sim-c-shares').value = '';
+    await loadSim();
+  } catch (e) {
+    reportError('添加条件单失败', e);
+  }
+}
+
+async function cancelSimCondition(id, btn) {
+  btn.disabled = true;
+  try {
+    await request('/api/sim/conditions/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
+    toast('条件单已取消');
+    await loadSim();
+  } catch (e) {
+    btn.disabled = false;
+    reportError('取消条件单失败', e);
+  }
+}
+
+async function resetSim() {
+  const raw = prompt('输入初始资金（元）', '1000000');
+  if (raw == null) return;
+  const initial = Number(raw);
+  if (!(initial > 0)) return toast('初始资金必须为正数');
+  if (!confirm(`确认清空个人模拟盘并恢复为 ¥${fmtMoney(initial)}？`)) return;
+  try {
+    await request('/api/sim/reset', { method: 'POST', body: { initial } });
+    toast('个人模拟盘已重置');
+    simLoaded = false;
+    simQuote = null;
+    $('#sim-book').innerHTML = '';
+    $('#sim-name').textContent = '';
+    await loadSim();
+  } catch (e) {
+    reportError('重置失败', e);
+  }
+}
+
+/* 子页签与事件 */
+document.querySelectorAll('#sim-tabs .ptab').forEach(t => {
+  t.onclick = () => {
+    document.querySelectorAll('#sim-tabs .ptab').forEach(x => x.classList.toggle('on', x === t));
+    const personal = t.dataset.sim === 'personal';
+    $('#sim-ai').hidden = personal;
+    $('#sim-personal').hidden = !personal;
+    if (personal) {
+      if (!simLoaded) loadSim(); else { loadSim(); }
+    } else {
+      clearTimeout(simPollTimer);
+    }
+  };
+});
+document.querySelectorAll('#sim-subtabs .ptab').forEach(t => {
+  t.onclick = () => {
+    simSubTab = t.dataset.simtab;
+    document.querySelectorAll('#sim-subtabs .ptab').forEach(x => x.classList.toggle('on', x === t));
+    if (simData) renderSim(simData);
+  };
+});
+document.querySelectorAll('.sim-side').forEach(b => { b.onclick = () => setSimSide(b.dataset.side); });
+$('#sim-limit').onclick = () => setSimType('limit');
+$('#sim-market').onclick = () => setSimType('market');
+document.querySelectorAll('.sim-frac').forEach(b => { b.onclick = () => simFillFraction(Number(b.dataset.frac)); });
+$('#sim-submit').onclick = submitSimOrder;
+$('#sim-lookup').onclick = () => loadSimQuote($('#sim-code').value, true);
+$('#sim-code').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); loadSimQuote($('#sim-code').value, true); }
+});
+$('#sim-price').addEventListener('input', updateSimAvail);
+$('#sim-c-add').onclick = addSimCondition;
+
 /* ---------- 个股详情 ---------- */
 let curSymbol = null, curPeriod = 'day';
 let curMode = 'big';                 // big=现有大周期规则，small=江恩7循环
 let lastDetail = null, lastGann = null, lastGannError = '';
 let detailVersion = 0;
 let detailOrigin = 'watch';
-const chartHint = () => { $('#chint').textContent = '滚轮缩放 · 按住或单指拖动平移 · 悬停查看数值'; };
+const isTouchUI = () => ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+const chartHint = () => {
+  const el = $('#chint');
+  if (!el) return;
+  el.textContent = isTouchUI()
+    ? '双指缩放 · 单指拖动平移 · 点按查看数值'
+    : '滚轮缩放 · 拖动平移 · 悬停查看数值';
+};
+
+/* 安卓实体返回键会走这里：详情页在栈顶时先退回列表，别直接退出应用 */
+window.__taBack = function () {
+  const d = document.getElementById('view-detail');
+  if (d && d.classList.contains('on')) { backFromDetail(); return true; }
+  return false;
+};
 
 async function showDetail(sym, origin = 'watch') {
   detailOrigin = origin;
+  document.body.classList.add('detail-open');
   switchView('detail');
   $('#back').textContent = origin === 'positions' ? '← 返回持仓' : '← 返回自选';
   curSymbol = sym; curPeriod = 'day'; curMode = 'big';
   lastDetail = null; lastGann = null; lastGannError = '';
   document.querySelectorAll('.mtab').forEach(t => t.classList.toggle('on', t.dataset.m === 'big'));
   const version = ++detailVersion;
-  document.querySelectorAll('.ptab').forEach(t => t.classList.toggle('on', t.dataset.p === 'day'));
+  document.querySelectorAll('#ptabs .ptab').forEach(t => t.classList.toggle('on', t.dataset.p === 'day'));
   $('#d-head').innerHTML = stateHTML('加载中…', true);
   $('#d-tf').innerHTML = ''; $('#d-body').innerHTML = '';
   $('#d-gann7').innerHTML = ''; $('#d-gann7').hidden = true;
@@ -1512,9 +2438,10 @@ function renderPlan(p) {
                 ...(levels.resistance || []).map(x => lvRow('压力', x))].join('');
   const conds = (p.conditions || []).map(x => `<div class="why">· ${esc(x)}</div>`).join('');
   const warns = (p.warnings || []).map(x => `<div class="conflict">· ${esc(x)}</div>`).join('');
+  const rs = p.rule_score == null ? '' : (p.rule_score > 0 ? '+' : '') + p.rule_score + ' · ';
   const rule = p.rule_action
-    ? `<span class="why">规则评分：${esc(p.rule_action)}${p.rule_target_position == null ? ''
-        : ' · 目标仓位 ' + Math.round(p.rule_target_position * 100) + '%'}</span>` : '';
+    ? `<span class="why">规则评分依据：${esc(rs + p.rule_action)}${p.rule_target_position == null ? ''
+        : ' · 参考仓位 ' + Math.round(p.rule_target_position * 100) + '%'}</span>` : '';
   box.innerHTML = `<div class="card">
     <div class="hist-title">周期与位置建议
       <span class="why">日/周/月结构 · ${esc(p.asof || '')} · ATR ${px(p.atr)}</span>
@@ -2009,8 +2936,10 @@ const DEGREE_FONT = [8, 9, 10];
 
 const KChart = {
   cv: null, ctx: null, data: [], mas: {}, start: 0, count: 120,
-  drag: null, hover: -1, W: 0, H: 420, period: 'day', wave: null,
+  drag: null, pinch: null, hover: -1, W: 0, H: 420, period: 'day', wave: null,
   ai: null, baseFib: null, waveMissing: false, showRelaxed: false,
+  forecast: null, levels: null, showForecast: true, showLowForecast: false,
+  showLevels: true,
 
   init() {
     this.cv = document.getElementById('kchart');
@@ -2024,19 +2953,33 @@ const KChart = {
     this.cv.addEventListener('mouseleave', () => { this.hover = -1; this.draw(); });
     window.addEventListener('resize', () => this.draw());
     this.cv.addEventListener('touchstart', e => {
-      if (!this.data.length || e.touches.length !== 1) return;
-      const touch = e.touches[0];
-      this.drag = { x: touch.clientX, start: this.start };
-      this.hover = -1;
-      e.preventDefault();
+      if (!this.data.length) return;
+      if (e.touches.length >= 2) {
+        this.beginPinch(e.touches);
+        e.preventDefault();          // 双指只给我们用，别让页面跟着缩放
+      } else if (e.touches.length === 1) {
+        this.pinch = null;
+        this.drag = { x: e.touches[0].clientX, start: this.start };
+        this.hover = -1;
+      }
     }, { passive: false });
     this.cv.addEventListener('touchmove', e => {
-      if (!this.drag || e.touches.length !== 1) return;
-      e.preventDefault();
-      this.onMove(e.touches[0]);
+      if (!this.data.length) return;
+      if (e.touches.length >= 2 && this.pinch) {
+        e.preventDefault();
+        this.movePinch(e.touches);
+      } else if (e.touches.length === 1 && this.drag) {
+        this.onMove(e.touches[0]);   // 竖直方向交给浏览器滚页面（touch-action: pan-y）
+      }
     }, { passive: false });
-    this.cv.addEventListener('touchend', () => { this.drag = null; });
-    this.cv.addEventListener('touchcancel', () => { this.drag = null; });
+    const endTouch = () => { this.drag = null; this.pinch = null; };
+    this.cv.addEventListener('touchend', endTouch);
+    this.cv.addEventListener('touchcancel', endTouch);
+    const hint = document.getElementById('chint');
+    const touchy = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    if (hint && touchy) {
+      hint.textContent = '双指缩放 · 单指拖动平移 · 点按查看数值';
+    }
   },
 
   reset() {
@@ -2046,12 +2989,16 @@ const KChart = {
     this.ai = null;
     this.baseFib = null;
     this.waveMissing = false;
+    this.forecast = null;
+    this.levels = null;
     this.start = 0;
     this.count = 120;
     this.drag = null;
+    this.pinch = null;
     this.hover = -1;
     this.clearWaveAI();
     this.updateWaveLegend();
+    this.updateForecastLine();
     this.draw();
   },
 
@@ -2070,6 +3017,8 @@ const KChart = {
     this.waveMissing = !d.wave;
     this.ai = null;
     this.baseFib = this.wave ? this.wave.fib : null;
+    this.forecast = (this.wave && this.wave.forecast) || null;
+    this.levels = (this.wave && this.wave.levels) || null;
     this.clearWaveAI();
     this.period = period;
     this.count = Math.min(120, this.data.length);
@@ -2077,6 +3026,7 @@ const KChart = {
     this.hover = -1;
     this.updateLegend();
     this.updateWaveLegend();
+    this.updateForecastLine();
     this.draw();
   },
 
@@ -2101,8 +3051,12 @@ const KChart = {
       return;
     }
     let status;
+    const hasCand = (w.candidate || []).length === 6;
     if (w.valid) {
       status = `<span class="wstatus"><b style="color:#e6e9ef">当前：${esc(w.direction || '')}${esc(w.pattern || '')}</b>　${esc(w.position || '')}</span>`;
+    } else if (hasCand) {
+      // 图上确实有 5 段，只是没过推动浪的铁律：别一句"无有效五浪"把话堵死
+      status = `<span class="wstatus"><b style="color:#c9a45a">5 段结构未确认</b>　${esc(w.why || '')}</span>`;
     } else {
       status = `<span class="wstatus"><b style="color:#e0a94a">当前无有效五浪</b>　${esc(w.why || '无可用结构')}</span>`;
     }
@@ -2112,16 +3066,57 @@ const KChart = {
     const fib = w.fib && w.fib.levels && w.fib.levels.length
       ? `<span class="lg"><i style="background:#8fa8f5;opacity:.7"></i>斐波那契：${esc(w.fib.label || '最近波段')}</span>`
       : '';
+    const cand = (w.candidate || []).length === 6
+      ? '<span class="lg"><i style="background:#9aa4b8"></i>灰色候选：图上这 5 段没过铁律</span>' : '';
+    const hasCurrent = (w.groups || []).some(g => g.current);
     const hint = (w.groups || []).length
-      ? '<span class="lg" style="opacity:.7">颜色=浪组 · 线宽=级别</span>' : '';
+      ? (w.scored
+          ? `<span class="lg" style="opacity:.7">颜色=浪组 · 线宽=级别 · ${hasCurrent ? '加粗浪组参与评分' : '当前结构参与评分'}</span>`
+          : '<span class="lg" style="opacity:.7">颜色=浪组 · 线宽=级别 · 只画图，不参与评分</span>')
+      : '';
     const ai = (this.ai && this.ai.chosen)
       ? `<span class="lg" style="color:#e6e9ef"><i style="background:#e6e9ef"></i>AI 主数法 #${esc(this.ai.chosen.id)}</span>`
       : '';
     const relaxedCount = (w.relaxed || []).length;
     const relaxed = (this.showRelaxed && relaxedCount)
-      ? `<span class="lg"><i style="background:#8a93a6;opacity:.6"></i>放宽候选 ${relaxedCount} 组（未通过比例校验）</span>`
+      ? `<span class="lg"><i style="background:#8a93a6;opacity:.6"></i>放宽候选 ${relaxedCount} 组（楔形/失败浪/比例）</span>`
       : '';
-    el.innerHTML = status + degrees + fib + ai + relaxed + hint;
+    const fc = w.forecast;
+    const fcLg = (this.showForecast && fc && fc.ok)
+      ? (fc.confidence === '低' && !this.showLowForecast
+          ? '<span class="lg" style="opacity:.7"><i style="background:#8a93a6"></i>预测浪低置信，默认不画</span>'
+          : `<span class="lg"><i style="background:#f2c14e"></i>预测浪（虚线${fc.confidence === '低' ? '·低置信' : ''}）</span>`)
+      : '';
+    const lv = w.levels || {};
+    const lvLg = (this.showLevels && ((lv.support || []).length || (lv.resistance || []).length))
+      ? `<span class="lg"><i style="background:#3fc08a"></i>支撑</span><span class="lg"><i style="background:#ff8a5c"></i>压力</span>`
+      : '';
+    el.innerHTML = status + degrees + fib + ai + cand + relaxed + fcLg + lvLg + hint;
+  },
+
+  updateForecastLine() {
+    const el = document.getElementById('wforecast');
+    if (!el) return;
+    const w = this.wave;
+    const fc = w && w.forecast;
+    const parts = [];
+    if (!fc) {
+      // 没有预测数据时，至少把「下方无支撑」这类提示说清楚
+      if (this.levels && this.levels.note) parts.push(esc(this.levels.note));
+    } else if (!fc.ok) {
+      parts.push(`预测浪：${esc(fc.why || '暂不推演')}`);
+    } else if (this.showForecast) {
+      const path = (fc.points || []).map(p => `${esc(p.label)} ${p.price.toFixed(3)}`).join(' → ');
+      const inv = fc.invalid_at
+        ? `；${esc(fc.invalid_at.label)} ${fc.invalid_at.price.toFixed(3)}` : '';
+      const hidden = fc.confidence === '低' && !this.showLowForecast
+        ? '（低置信推演默认不画，勾选「低置信推演」可查看）' : '';
+      parts.push(`预测（${esc(fc.basis || '')}·${esc(fc.phase || '')}，约 ${fc.bars} 根`
+                 + `，置信度${esc(fc.confidence || '中')}）：
+        ${path}${inv}${hidden}${fc.note ? '　' + esc(fc.note) : ''}`);
+    }
+    if (this.levels && this.levels.note && fc) parts.push(esc(this.levels.note));
+    el.innerHTML = parts.length ? `<span class="why">${parts.join('　')}</span>` : '';
   },
 
   onWheel(e) {
@@ -2155,11 +3150,44 @@ const KChart = {
     if (idx !== this.hover) { this.hover = idx; this.draw(); }
   },
 
+  /* 双指缩放：起始两指距离与可见根数记下来，移动时按比例换算。
+     两指分开 -> 距离变大 -> 可见根数变少 -> 放大；锚点取两指中点，缩放围绕手指。 */
+  beginPinch(touches) {
+    const a = touches[0], b = touches[1];
+    this.pinch = {
+      dist: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1,
+      count: this.count,
+      start: this.start,
+    };
+    this.drag = null;
+    this.hover = -1;
+  },
+
+  movePinch(touches) {
+    const p = this.pinch;
+    if (!p) return;
+    const a = touches[0], b = touches[1];
+    const d = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1;
+    const P = { l: 8, r: 64 };
+    const rect = this.cv.getBoundingClientRect();
+    const iw = Math.max(1, this.W - P.l - P.r);
+    const mid = (a.clientX + b.clientX) / 2;
+    const rel = Math.max(0, Math.min(1, (mid - rect.left - P.l) / iw));
+    const maxCount = Math.max(20, this.data.length);
+    const nc = Math.max(20, Math.min(maxCount, Math.round(p.count * p.dist / d)));
+    const anchor = p.start + rel * p.count;
+    this.count = nc;
+    this.start = Math.round(anchor - rel * nc);
+    this.draw();
+  },
+
   draw() {
     if (!this.cv) return;
     const dpr = window.devicePixelRatio || 1;
     const w = this.cv.clientWidth || 900;
-    this.W = w; this.H = 420;
+    // 手机竖屏上 420 高会把详情页顶下去，收一点但仍保证波浪结构看得清
+    this.H = w < 720 ? 320 : 420;
+    this.W = w;
     this.cv.width = w * dpr; this.cv.height = this.H * dpr;
     this.cv.style.height = this.H + 'px';
     const ctx = this.ctx;
@@ -2175,11 +3203,26 @@ const KChart = {
     const view = this.data.slice(s, e);
     const iw = w - PAD.l - PAD.r, avail = this.H - PAD.t - PAD.b;
     const ph = avail * 0.75, vh = avail * 0.22;
-    const hi = Math.max(...view.map(b => b.h)), lo = Math.min(...view.map(b => b.l));
+
+    // 预测浪只在看最新一段时占位；向左翻历史时把未来的位置收回去。
+    // 手机屏窄，未来段最多占可见宽度的 22%，否则 K 线被压成一条线。
+    const fc = this.forecastForDraw();
+    const futCap = Math.max(10, Math.round(this.count * (w < 720 ? 0.26 : 0.32)));
+    const fut = (fc && e >= n) ? Math.max(0, Math.min(futCap, fc.bars || 0)) : 0;
+    const slots = view.length + fut;
+    const bw = iw / Math.max(1, slots);
+    // 未来段被压缩时，把「第几根」等比映射到有限的槽位里，避免画到框外
+    const k = (fc && fut > 0 && fc.bars > 0 && fut < fc.bars) ? fut / fc.bars : 1;
+    const X = i => PAD.l + ((i < n ? i : n + (i - n) * k) - s) * bw + bw / 2;
+
+    let hi = Math.max(...view.map(b => b.h)), lo = Math.min(...view.map(b => b.l));
+    if (fc) {
+      fc.points.forEach(p => { hi = Math.max(hi, p.price); lo = Math.min(lo, p.price); });
+      const pad = (hi - lo) * 0.04 || hi * 0.01;
+      hi += pad; lo -= pad;
+    }
     const span = (hi - lo) || 1;
     const y = p => PAD.t + (hi - p) / span * ph;
-    const bw = iw / view.length;
-    const cx = i => PAD.l + i * bw + bw / 2;
 
     for (let g = 0; g <= 4; g++) {
       const p = lo + span * g / 4, yy = y(p);
@@ -2189,7 +3232,7 @@ const KChart = {
     }
     view.forEach((b, i) => {
       const col = b.c >= b.o ? '#ff5c5c' : '#35c46a';
-      const x = cx(i), cw = Math.max(1, bw * 0.62);
+      const x = X(s + i), cw = Math.max(1, bw * 0.62);
       ctx.strokeStyle = col; ctx.beginPath();
       ctx.moveTo(x, y(b.h)); ctx.lineTo(x, y(b.l)); ctx.stroke();
       const top = y(Math.max(b.o, b.c)), bot = y(Math.min(b.o, b.c));
@@ -2200,7 +3243,7 @@ const KChart = {
       const col = b.c >= b.o ? 'rgba(255,92,92,.45)' : 'rgba(53,196,106,.45)';
       const hh = (b.v / vmax) * vh, cw = Math.max(1, bw * 0.62);
       ctx.fillStyle = col;
-      ctx.fillRect(cx(i) - cw / 2, vy - hh, cw, hh);
+      ctx.fillRect(X(s + i) - cw / 2, vy - hh, cw, hh);
     });
     const drawMA = (key, color) => {
       const arr = this.mas[key]; if (!arr) return;
@@ -2208,21 +3251,24 @@ const KChart = {
       let started = false;
       for (let i = s; i < e; i++) {
         const v = arr[i]; if (v == null) continue;
-        const x = cx(i - s), yy = y(v);
+        const x = X(i), yy = y(v);
         if (!started) { ctx.moveTo(x, yy); started = true; } else ctx.lineTo(x, yy);
       }
       ctx.stroke(); ctx.lineWidth = 1;
     };
     drawMA('ma5', '#e0a13c'); drawMA('ma20', '#d0679e'); drawMA('ma60', '#4fb3a0');
     if (this.period === 'day') drawMA('ma250', '#6f8fd6');
-    this.drawWave(ctx, { PAD, s, e, cx, y, iw, ph });
+    const geo = { PAD, s, e, n, bw, X, cx: X, y, iw, ph };
+    this.drawLevels(ctx, geo);
+    this.drawWave(ctx, geo);
+    this.drawForecast(ctx, geo);
     ctx.fillStyle = '#6d7688';
     ctx.fillText(view[0].t.slice(0, 16), PAD.l, this.H - 8);
     const lastT = view[view.length - 1].t.slice(0, 16);
     ctx.fillText(lastT, PAD.l + iw - ctx.measureText(lastT).width, this.H - 8);
 
     if (this.hover >= s && this.hover < e) {
-      const i = this.hover - s, b = view[i], x = cx(i), yy = y(b.c);
+      const b = this.data[this.hover], x = X(this.hover), yy = y(b.c);
       ctx.strokeStyle = '#5c6678'; ctx.setLineDash([3, 3]);
       ctx.beginPath(); ctx.moveTo(x, PAD.t); ctx.lineTo(x, this.H - PAD.b); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(PAD.l, yy); ctx.lineTo(PAD.l + iw, yy); ctx.stroke();
@@ -2236,6 +3282,126 @@ const KChart = {
     }
   },
 
+  forecastForDraw() {
+    const fc = this.forecast;
+    if (!this.showForecast || !fc || !fc.ok) return null;
+    // 置信度为「低」的推演默认不画：实测八成是低置信，画满屏会把它当成判断
+    if (fc.confidence === '低' && !this.showLowForecast) return null;
+    const pts = (fc.points || []).filter(p => Number.isFinite(p.i) && Number.isFinite(p.price));
+    return pts.length ? Object.assign({}, fc, { points: pts }) : null;
+  },
+
+  /* 支撑/压力：横线 + 左端价签。价位本身就是 K 线上的摆动点聚类，不做插值。 */
+  drawLevels(ctx, g) {
+    const L = this.levels;
+    if (!this.showLevels || !L) return;
+    const { PAD, iw, ph, y } = g;
+    const left = PAD.l, right = PAD.l + iw, top = PAD.t, bottom = PAD.t + ph;
+    const items = [];
+    const cap = this.W < 720 ? 2 : 3;          // 手机上每条只留最近两档，别糊住 K 线
+    (L.support || []).slice(0, cap).forEach(x => items.push({ x, color: '#3fc08a', tag: '支撑' }));
+    (L.resistance || []).slice(0, cap).forEach(x => items.push({ x, color: '#ff8a5c', tag: '压力' }));
+    if (!items.length) return;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left, top, iw, ph); ctx.clip();
+    ctx.font = '10px system-ui'; ctx.textAlign = 'left';
+    const placed = [];
+    items.forEach(({ x, color, tag }) => {
+      const yy = y(x.price);
+      if (yy < top + 7 || yy > bottom - 2) return;
+      ctx.strokeStyle = color; ctx.globalAlpha = .5; ctx.lineWidth = 1;
+      ctx.setLineDash([2, 4]);
+      ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(right, yy); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      if (placed.some(v => Math.abs(v - yy) < 13)) return;
+      placed.push(yy);
+      const label = `${tag} ${x.price.toFixed(3)}`;
+      const tw = ctx.measureText(label).width + 9;
+      ctx.fillStyle = 'rgba(9,13,20,.82)';
+      ctx.fillRect(left, yy - 7, tw, 14);
+      ctx.fillStyle = color;
+      ctx.fillText(label, left + 4, yy);
+    });
+    ctx.restore();
+  },
+
+  /* 预测浪：从最后一根收盘价起，用虚线往右画 A/B/C（或浪5+ABC），
+     未来区域加浅色底并标出分界，明确哪些是走出来的、哪些是推演的。 */
+  drawForecast(ctx, g) {
+    const fc = this.forecastForDraw();
+    if (!fc) return;
+    const { PAD, iw, ph, y, X, n, bw, s } = g;
+    if (n < s + 1) return;
+    const left = PAD.l, right = PAD.l + iw, top = PAD.t, bottom = PAD.t + ph;
+    const xDiv = PAD.l + (n - s) * bw;
+    if (xDiv >= right - 1) return;                 // 没给未来留位置
+    const last = this.data[n - 1];
+    const volBottom = this.H - PAD.b;
+
+    // 未来区浅底 + 分界：一直画到成交量区的底部，那里空着，正好放"预测"两字
+    ctx.fillStyle = 'rgba(96,116,168,.07)';
+    ctx.fillRect(xDiv, top, right - xDiv, volBottom - top);
+    ctx.strokeStyle = 'rgba(150,162,196,.38)';
+    ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(xDiv, top); ctx.lineTo(xDiv, volBottom); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '10px system-ui'; ctx.textAlign = 'left';
+    ctx.fillStyle = 'rgba(178,193,232,.9)';
+    const fcLabel = fc.confidence === '低' ? '预测（低置信）' : '预测';
+    ctx.fillText(fcLabel, Math.min(xDiv + 4, right - 70), volBottom - 9);
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(left, top, iw, ph); ctx.clip();
+
+    const pts = [{ x: X(n - 1), y: y(last.c), label: '', kind: 'now' }]
+      .concat(fc.points.map(p => ({ x: X(p.i), y: y(p.price), label: p.label, kind: p.kind })));
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1];
+      ctx.strokeStyle = b.kind === 'corrective' ? '#b9a2f0' : '#f2c14e';
+      ctx.lineWidth = 1.6; ctx.setLineDash([5, 4]);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    ctx.textAlign = 'center';
+    pts.forEach((q, i) => {
+      if (i === 0) return;
+      const color = q.kind === 'corrective' ? '#b9a2f0' : '#f2c14e';
+      ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#0b0f16'; ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke();
+      const ty = q.y > top + 20 ? q.y - 10 : q.y + 13;
+      ctx.font = '600 10px system-ui';
+      const tw = ctx.measureText(q.label).width + 8;
+      // 末点贴着右边界，往左挪一点，别和斐波那契价签叠在一起
+      const tx = Math.max(left + 10, Math.min(right - 26, q.x));
+      ctx.fillStyle = 'rgba(11,15,22,.82)';
+      ctx.fillRect(tx - tw / 2, ty - 7, tw, 14);
+      ctx.fillStyle = color;
+      ctx.fillText(q.label, tx, ty);
+    });
+    ctx.restore();
+
+    // 目标位只画一小段虚线示意，不贴右轴价签：
+    // 右轴已经有网格价与斐波那契标签，再叠一层就糊成一片（手机上尤其明显）
+    ctx.save();
+    ctx.font = '10px system-ui'; ctx.textAlign = 'left';
+    const placed = [];
+    (fc.targets || []).forEach(t => {
+      if (!Number.isFinite(t.price)) return;
+      const yy = y(t.price);
+      if (yy < top || yy > bottom) return;
+      if (placed.some(v => Math.abs(v - yy) < 9)) return;
+      placed.push(yy);
+      ctx.strokeStyle = t.role === 'support' ? 'rgba(63,192,138,.45)' : 'rgba(255,138,92,.45)';
+      ctx.setLineDash([1, 3]); ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(xDiv, yy); ctx.lineTo(right, yy); ctx.stroke();
+    });
+    ctx.setLineDash([]);
+    ctx.restore();
+  },
+
   drawWave(ctx, g) {
     const w = this.wave;
     if (!w) return;
@@ -2244,7 +3410,9 @@ const KChart = {
     ctx.save();
     ctx.beginPath(); ctx.rect(left, top, iw, ph); ctx.clip();
 
-    // 斐波那契回撤位：支撑/压力参考线
+    // 斐波那契回撤位：支撑/压力参考线。手机上一屏放不下五个标签，
+    // 只保留 0.382 / 0.5 / 0.618 三条，且只写价格，避免和别的标签打架。
+    const narrow = this.W < 720;
     const levels = (w.fib && w.fib.levels) || [];
     const fibLabels = [], fibRects = [];
     ctx.font = '10px system-ui'; ctx.textAlign = 'right';
@@ -2252,16 +3420,19 @@ const KChart = {
       const yy = y(lv.price);
       if (yy < top || yy > bottom) return;
       const strong = Math.abs(lv.ratio - 0.382) < 1e-9 || Math.abs(lv.ratio - 0.618) < 1e-9;
+      const keep = strong || Math.abs(lv.ratio - 0.5) < 1e-9;
+      if (narrow && !keep) return;
       ctx.strokeStyle = strong ? 'rgba(143,168,245,.55)' : 'rgba(143,168,245,.26)';
       ctx.lineWidth = 1; ctx.setLineDash(strong ? [7, 4] : [3, 5]);
       ctx.beginPath(); ctx.moveTo(left, yy); ctx.lineTo(right, yy); ctx.stroke();
-      fibLabels.push({ yy, strong, txt: `${lv.ratio.toFixed(3)}  ${lv.price.toFixed(3)}` });
+      fibLabels.push({ yy, strong,
+        txt: narrow ? lv.price.toFixed(3) : `${lv.ratio.toFixed(3)}  ${lv.price.toFixed(3)}` });
     });
     ctx.setLineDash([]);
 
     const toPts = pivots => (pivots || [])
       .filter(p => Number.isInteger(p.i) && p.i >= 0 && p.i < this.data.length)
-      .map(p => ({ x: cx(p.i - s), y: y(p.price), p }));
+      .map(p => ({ x: cx(p.i), y: y(p.price), p }));
     const keyOf = pts => (pts || []).map(p => p.t || p.date || '').join('|');
     const aiKeyRaw = (this.ai && this.ai.chosen) ? keyOf(this.ai.chosen.points) : null;
     const aiKey = aiKeyRaw && (w.groups || []).some(g => keyOf(g.pivots) === aiKeyRaw)
@@ -2281,8 +3452,20 @@ const KChart = {
       ctx.setLineDash([]); ctx.globalAlpha = 1;
     };
 
-    // 当前结构未通过校验时，只画灰色候选，不冒充有效浪组
-    drawSegments(toPts(w.candidate), '#8a93a6', 1.2, .5);
+    // 当前结构未通过校验时，只画灰色候选，不冒充有效浪组。
+    // 允许一半以上的情况：图上确实走出了 5 段，只是过不了推动浪的铁律，
+    // 用户有权看见这段结构本身，所以画得比"背景浪组"清楚一点，并标 0~5。
+    const candPts = toPts(w.candidate);
+    drawSegments(candPts, '#9aa4b8', 1.5, .72);
+    if (candPts.length === 6) {
+      ctx.globalAlpha = .9;
+      candPts.forEach(q => {
+        if (q.x < left || q.x > right) return;
+        ctx.beginPath(); ctx.arc(q.x, q.y, 2.3, 0, Math.PI * 2);
+        ctx.strokeStyle = '#b9c2d2'; ctx.lineWidth = 1.3; ctx.stroke();
+      });
+      ctx.globalAlpha = 1;
+    }
 
     // 放宽候选：未通过比例校验的历史结构，灰色虚线，默认关闭
     if (this.showRelaxed) {
@@ -2324,21 +3507,23 @@ const KChart = {
       });
     ctx.restore();
 
-    // 标签统一最后画，避免被浪线穿过：位差很小时强档优先、弱档让位
+    // 标签统一最后画，避免被浪线穿过：位差很小时强档优先、弱档让位。
+    // 手机上有预测区占着右半边，斐波那契标签改贴右轴外侧，别盖住 A/B/C。
     ctx.save();
-    ctx.beginPath(); ctx.rect(left, top, iw, ph); ctx.clip();
-    ctx.font = '10px system-ui'; ctx.textAlign = 'right';
+    ctx.beginPath(); ctx.rect(left, top, iw + (narrow ? PAD.r : 0), ph); ctx.clip();
+    ctx.font = '10px system-ui'; ctx.textAlign = narrow ? 'left' : 'right';
     const placedY = [];
     fibLabels.sort((a, b) => (b.strong - a.strong) || (a.yy - b.yy));
     fibLabels.forEach(lb => {
       if (placedY.some(v => Math.abs(v - lb.yy) < 12)) return;
       placedY.push(lb.yy);
-      const tw = ctx.measureText(lb.txt).width + 8;
+      const tw = Math.min(narrow ? PAD.r - 4 : 999, ctx.measureText(lb.txt).width + 8);
+      const x0 = narrow ? right + 1 : right - tw - 2;
       ctx.fillStyle = 'rgba(11,15,22,.86)';
-      ctx.fillRect(right - tw - 2, lb.yy - 7, tw, 14);
+      ctx.fillRect(x0, lb.yy - 7, tw, 14);
       ctx.fillStyle = lb.strong ? '#b9c8ff' : '#8fa0c8';
-      ctx.fillText(lb.txt, right - 6, lb.yy);
-      fibRects.push({ x0: right - tw - 2, x1: right, y0: lb.yy - 7, y1: lb.yy + 7 });
+      ctx.fillText(lb.txt, narrow ? right + 5 : right - 6, lb.yy);
+      fibRects.push({ x0, x1: x0 + tw, y0: lb.yy - 7, y1: lb.yy + 7 });
     });
     ctx.restore();
 
@@ -2346,6 +3531,31 @@ const KChart = {
     ctx.save();
     ctx.textAlign = 'center';
     const placed = [];
+
+    // 灰色候选（图上那 5 段，只是没过铁律）先编号，彩色浪组让位
+    if (candPts.length === 6) {
+      ctx.font = '600 10px system-ui';
+      const upc = candPts[5].p.price > candPts[0].p.price;
+      candPts.forEach((q, i) => {
+        if (q.x < left || q.x > right) return;
+        const prev = candPts[i - 1], next = candPts[i + 1];
+        const gap = Math.min(prev ? Math.abs(q.x - prev.x) : 99,
+                             next ? Math.abs(q.x - next.x) : 99);
+        if (gap < 12) return;
+        const isHigh = i === 0
+          ? (next && next.p.price < q.p.price)
+          : ((i % 2 === 1) === upc);
+        const x = Math.max(left + 8, Math.min(right - 8, q.x));
+        const ty = Math.max(top + 7, Math.min(bottom - 3, isHigh ? q.y - 10 : q.y + 11));
+        if (placed.some(p => Math.abs(p.x - x) < 11 && Math.abs(p.y - ty) < 9)) return;
+        if (fibRects.some(r => x + 10 > r.x0 && x - 10 < r.x1 &&
+                               ty + 5 > r.y0 && ty - 5 < r.y1)) return;
+        placed.push({ x, y: ty });
+        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(11,15,22,.9)';
+        ctx.strokeText(String(i), x, ty);
+        ctx.fillStyle = '#aab4c6'; ctx.fillText(String(i), x, ty);
+      });
+    }
     const ordered = groups.slice().sort((a, b) => {
       const ea = a.grp.pivots.length ? a.grp.pivots[a.grp.pivots.length - 1].i : 0;
       const eb = b.grp.pivots.length ? b.grp.pivots[b.grp.pivots.length - 1].i : 0;
@@ -2464,10 +3674,10 @@ function renderDetail(d) {
   $('#d-body').innerHTML = `<div class="card">${votes}${skipped ? `<div class="skip">${skipped}</div>` : ''}</div>`;
 }
 
-document.querySelectorAll('.ptab').forEach(t => {
+document.querySelectorAll('#ptabs .ptab').forEach(t => {
   t.onclick = async () => {
     if (!curSymbol) return;
-    document.querySelectorAll('.ptab').forEach(x => x.classList.remove('on'));
+    document.querySelectorAll('#ptabs .ptab').forEach(x => x.classList.remove('on'));
     t.classList.add('on');
     curPeriod = t.dataset.p;
     const sym = curSymbol, period = curPeriod;
@@ -2549,6 +3759,23 @@ $('#show-relaxed').onchange = e => {
   KChart.updateWaveLegend();
   KChart.draw();
 };
+$('#show-forecast').onchange = e => {
+  KChart.showForecast = e.target.checked;
+  KChart.updateWaveLegend();
+  KChart.updateForecastLine();
+  KChart.draw();
+};
+$('#show-low-forecast').onchange = e => {
+  KChart.showLowForecast = e.target.checked;
+  KChart.updateWaveLegend();
+  KChart.updateForecastLine();
+  KChart.draw();
+};
+$('#show-levels').onchange = e => {
+  KChart.showLevels = e.target.checked;
+  KChart.updateWaveLegend();
+  KChart.draw();
+};
 
 /* AI 研判：事件委托，面板重绘后按钮仍可用 */
 $('#d-ai').addEventListener('click', e => {
@@ -2573,12 +3800,15 @@ $('#review').onclick = async () => {
   }, 1000);
   try {
     const d = await request('/api/review', { method: 'POST' });
-    const got = (d.items || []).filter(x => x.comment && !x.comment.startsWith('失败')
-                                             && !x.comment.startsWith('接口'));
+    const items = d.items || [];
+    const got = items.filter(x => x.comment && !x.error);
+    const failed = items.filter(x => x.error);
     got.forEach(x => { aiComments[x.symbol] = x.comment; });
     await loadWatch();
     $('#watch-status').textContent =
-      `AI 评估完成：${got.length} 条，用时 ${Math.round((Date.now() - t0) / 1000)} 秒`;
+      `AI 评估完成：${got.length} 条` +
+      (failed.length ? `，失败 ${failed.length} 条（${failed.slice(0, 3).map(x => x.symbol + ': ' + x.error).join('；')}）` : '') +
+      `，用时 ${Math.round((Date.now() - t0) / 1000)} 秒`;
   } catch (e) {
     $('#watch-status').textContent = watchLoaded ? '保留上次数据' : '等待刷新';
     reportError('AI 评估失败', e);
@@ -2590,6 +3820,7 @@ $('#review').onclick = async () => {
 
 function backFromDetail() {
   detailVersion++;
+  document.body.classList.remove('detail-open');
   curSymbol = null;
   aiAnalyzing = false;
   KChart.reset();
@@ -2600,19 +3831,89 @@ function backFromDetail() {
 }
 $('#back').onclick = backFromDetail;
 
+let watchSugItems = [], watchSugIdx = -1, watchSearchTimer = null;
+
+function hideWatchSuggest() {
+  const box = $('#code-suggest');
+  if (box) { box.classList.remove('on'); box.innerHTML = ''; }
+  watchSugItems = []; watchSugIdx = -1;
+}
+
+function highlightWatchSuggest() {
+  $('#code-suggest').querySelectorAll('.s-item').forEach((el, i) =>
+    el.classList.toggle('on', i === watchSugIdx));
+}
+
+function renderWatchSuggest(items) {
+  const box = $('#code-suggest');
+  watchSugItems = items; watchSugIdx = -1;
+  if (!items.length) { hideWatchSuggest(); return; }
+  box.innerHTML = items.map((it, i) =>
+    `<div class="s-item" data-i="${i}"><span class="s-code">${esc(it.code)}</span>${esc(it.name)}` +
+    `<span class="s-mkt">${esc(it.market || '')}</span></div>`).join('');
+  box.classList.add('on');
+  box.querySelectorAll('.s-item').forEach(el => {
+    el.onmousedown = e => {
+      e.preventDefault();
+      pickWatchSuggest(watchSugItems[Number(el.dataset.i)]);
+    };
+  });
+}
+
+function pickWatchSuggest(it) {
+  if (!it) return;
+  $('#code').value = it.symbol;
+  hideWatchSuggest();
+  $('#add').click();
+}
+
+$('#code').addEventListener('input', () => {
+  const q = $('#code').value.trim();
+  clearTimeout(watchSearchTimer);
+  if (q.length < 2) { hideWatchSuggest(); return; }
+  watchSearchTimer = setTimeout(async () => {
+    try {
+      const d = await request('/api/watchlist/search?q=' + encodeURIComponent(q));
+      if ($('#code').value.trim() === q) renderWatchSuggest(d.items || []);
+    } catch (e) { hideWatchSuggest(); }
+  }, 250);
+});
+$('#code').addEventListener('blur', () => setTimeout(hideWatchSuggest, 150));
+
 $('#add').onclick = async () => {
   const code = $('#code').value.trim();
-  if (!code) { toast('请输入证券代码'); $('#code').focus(); return; }
+  if (!code) { toast('请输入代码或名称'); $('#code').focus(); return; }
   $('#add').disabled = true;
   try {
     await request('/api/watchlist', { method: 'POST', body: { code, group_id: curGroup } });
     $('#code').value = '';
+    hideWatchSuggest();
+    toast('已加入自选');
     await loadGroups();
     await loadWatch();
   } catch (e) { reportError('添加自选失败', e); }
   finally { $('#add').disabled = false; }
 };
-$('#code').addEventListener('keydown', e => { if (e.key === 'Enter') $('#add').click(); });
+$('#code').addEventListener('keydown', e => {
+  const box = $('#code-suggest');
+  if (box && box.classList.contains('on') && watchSugItems.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = watchSugItems.length;
+      watchSugIdx = e.key === 'ArrowDown'
+        ? (watchSugIdx + 1) % n : (watchSugIdx - 1 + n) % n;
+      highlightWatchSuggest();
+      return;
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      pickWatchSuggest(watchSugItems[watchSugIdx >= 0 ? watchSugIdx : 0]);
+      return;
+    }
+    if (e.key === 'Escape') { hideWatchSuggest(); return; }
+  }
+  if (e.key === 'Enter') $('#add').click();
+});
 $('#refresh').onclick = loadWatch;
 
 function setAuto() {
@@ -2623,7 +3924,7 @@ function setAuto() {
 }
 $('#auto').onchange = setAuto;
 setAuto();
-if (activeTab === 'watch') loadWatch();
+if (activeTab === 'watch') { loadGroups(); loadWatch(); }
 if (activeTab === 'positions') loadPositions();
 if (activeTab === 'paper') loadPaper();
 
@@ -2641,7 +3942,7 @@ document.addEventListener('keydown', e => {
     e.preventDefault();
     const view = tabViews[e.key];
     switchView(view);
-    if (view === 'watch') loadWatch();
+    if (view === 'watch') { loadGroups(); loadWatch(); }
     else if (view === 'positions') loadPositions();
     else if (view === 'paper') loadPaper();
   } else if (e.key === '/') {
@@ -2659,6 +3960,35 @@ document.addEventListener('keydown', e => {
     loadPaper();
   }
 });
+/* ---------- 窄屏：表格能横滑时补一句提示 ---------- */
+(function () {
+  const narrow = () => window.matchMedia('(max-width: 860px)').matches;
+  const marks = () => {
+    if (!narrow()) return;
+    document.querySelectorAll('.tablewrap').forEach(w => {
+      const over = w.scrollWidth > w.clientWidth + 6;
+      const next = w.nextElementSibling;
+      const has = next && next.classList.contains('swipe-hint');
+      if (over && !has) {
+        const h = document.createElement('div');
+        h.className = 'swipe-hint';
+        h.textContent = '← 左右滑动看更多列 →';
+        w.after(h);
+      } else if (!over && has) {
+        next.remove();
+      }
+    });
+  };
+  let timer = null;
+  const kick = () => { clearTimeout(timer); timer = setTimeout(marks, 80); };
+  const obs = new MutationObserver(kick);
+  ['#view-watch', '#view-positions', '#view-paper', '#view-detail'].forEach(sel => {
+    const el = document.querySelector(sel);
+    if (el) obs.observe(el, { childList: true, subtree: true });
+  });
+  window.addEventListener('resize', kick);
+  kick();
+})();
 </script>
 </body>
 </html>

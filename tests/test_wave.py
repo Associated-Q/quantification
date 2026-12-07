@@ -46,9 +46,29 @@ def test_failed_fifth_is_labelled_and_downweighted():
     assert "失败五浪" in r["position"] or "五浪下跌失败" in r["position"]
 
 
+def test_failed_fifth_does_not_vote():
+    # 失败五浪只作形态提示，不能投出与结构相反的方向票（实测两只有效样本
+    # 全部踩中：下降五浪失败被投成 +1）
+    df = _df([1.00, 0.80, 0.91, 0.66, 0.78, 0.68])
+    r = wave.analyze_wave(df)
+    assert r["valid"] is True
+    assert r["failed"] is True
+    assert r["sid"] is None
+
+
+def test_barely_new_extreme_counts_as_failed():
+    # 浪5 只比浪3 低 0.1%，未达 1% 最小幅度：差一个 tick 的平头不算创新极值
+    df = _df([1.00, 0.80, 0.91, 0.66, 0.78, 0.6595])
+    r = wave.analyze_wave(df)
+    assert r["valid"] is True
+    assert r["failed"] is True
+    assert r["sid"] is None
+
+
 def test_contracting_ending_diagonal_is_recognized():
-    # 浪1 0.20 > 浪3 0.12 > 浪5 0.075，浪4 回到浪1 区域内但不到浪2 终点
-    df = _df([1.00, 0.80, 0.91, 0.79, 0.86, 0.785])
+    # 浪1 0.20 > 浪3 0.12 > 浪5 0.11，浪4 回到浪1 区域内但不到浪2 终点；
+    # 浪5 越过浪3 约 5%，是有效的新极值，不算失败五浪
+    df = _df([1.00, 0.80, 0.91, 0.79, 0.86, 0.75])
     r = wave.analyze_wave(df)
     assert r["valid"] is True
     assert r["pattern"] == "终结楔形"
@@ -66,14 +86,35 @@ def test_overlap_without_contraction_is_rejected():
 
 
 def test_stale_structure_keeps_real_reason():
-    # 结构成立后价格一路走高，结构终点已超过 15 根，必须返回真实原因而不是空字符串
+    # 结构成立后价格一路走高：眼前 6 个转折点没过铁律时优先报它，并写明
+    # 具体原因，而不是拿更早那组有效结构说「结构已陈旧」或返回空字符串
     points = [1.00, 0.80, 0.91, 0.66, 0.78, 0.60]
     df = _df(points + [0.60, 0.90], steps=8)
     r = wave.analyze_wave(df)
     assert r["ok"] is True
     assert r["valid"] is False
-    assert "结构已陈旧" in r["why"]
-    assert "超过 15 根" in r["why"]
+    assert "不构成推动浪" in r["why"]
+
+
+def test_daily_threshold_bounds_unchanged():
+    df = _df([1.00, 0.80, 0.91, 0.66, 0.78, 0.60])
+    df["trade_date"] = pd.bdate_range("2024-01-01", periods=len(df))
+    assert wave._pct_bounds(df) == (0.03, 0.08)
+
+
+def test_weekly_threshold_not_clamped_to_daily_cap():
+    # 周线 2.5×ATR/价 远超 8%，不能套日线的上限，否则周线浪会退化成一堆小级别
+    df = _df([1.00, 0.80, 0.91, 0.66, 0.78, 0.60])
+    df["trade_date"] = pd.date_range("2020-01-03", periods=len(df), freq="7D")
+    lo, hi = wave._pct_bounds(df)
+    assert lo >= 0.05 and hi > 0.08
+    assert max(wave._scan_pcts(df)) > 0.08
+
+
+def test_monthly_threshold_wider_than_weekly():
+    df = _df([1.00, 0.80, 0.91, 0.66, 0.78, 0.60])
+    df["trade_date"] = pd.date_range("2015-01-31", periods=len(df), freq="30D")
+    assert wave._pct_bounds(df) == (0.12, 0.45)
 
 
 def test_clean_zigzag_merges_same_direction():

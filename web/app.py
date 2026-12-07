@@ -6,6 +6,7 @@
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -28,10 +29,13 @@ import realtime as rt  # noqa: E402
 import book_rules as br  # noqa: E402
 import gann7  # noqa: E402
 import multi_tf as mtf  # noqa: E402
+import fund_source as fs  # noqa: E402
 import wave as wv  # noqa: E402
+import projection as proj  # noqa: E402
 import wave_ai as wai  # noqa: E402
 import plan as plan_mod  # noqa: E402
 import paper as pp  # noqa: E402
+import personal_sim as psim  # noqa: E402
 import position as pos  # noqa: E402
 import snapshot as snap  # noqa: E402
 import ai_analyst as ai  # noqa: E402
@@ -46,7 +50,7 @@ def verify_api_key(request: Request,
                    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key")):
     """未配置 WEB_API_KEY 时保持原前端完全无鉴权；配置了则使用常数时间比较。"""
     expected = os.environ.get("WEB_API_KEY", "")
-    if not expected or request.url.path in ("/", "/api/health"):
+    if not expected or request.url.path in ("/", "/api/health", "/api/warm"):
         return
     import hmac
     if x_api_key is None:
@@ -59,11 +63,20 @@ def verify_api_key(request: Request,
 
 app = FastAPI(title="技术分析知识库", version="0.1.0",
               dependencies=[Depends(verify_api_key)])
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"],
-                   allow_headers=["*"])
+# 默认只允许本机页面跨源访问：服务常以 --host 0.0.0.0 跑在局域网，若 CORS 为 *，
+# 用户浏览的任意恶意网页都能跨源调用 reset/删除等写接口（无鉴权是默认状态）。
+# 需要放行其他来源时用 WEB_CORS_ORIGINS（逗号分隔）显式配置。
+_cors_env = os.environ.get("WEB_CORS_ORIGINS", "").strip()
+_cors_origins = ([o.strip() for o in _cors_env.split(",") if o.strip()]
+                 if _cors_env else ["http://127.0.0.1:8000", "http://localhost:8000"])
+app.add_middleware(CORSMiddleware, allow_origins=_cors_origins,
+                   allow_origin_regex=(None if _cors_env else
+                                       r"http://(127\.0\.0\.1|localhost|10\.0\.2\.2)(:\d+)?"),
+                   allow_methods=["*"], allow_headers=["*"])
 
 _state = {}
-_lock = threading.Lock()
+_idx_lock = threading.Lock()
+_engine_lock = threading.Lock()
 _started_at = time.time()
 _metrics = {}
 _metrics_lock = threading.Lock()
@@ -106,12 +119,35 @@ def _cache_set(key, value, ttl):
 
 
 def cached_quotes(symbols):
-    syms = list(symbols)
+    # 键排序去重：自选按加入顺序、模拟盘按 sorted 传入，同一批标的必须命中同一份缓存
+    syms = sorted(set(symbols))
     if not syms:
         return {}
     key = ("quotes", tuple(syms))
     cached = _cache_get(key)
     return cached if cached is not None else _cache_set(key, rt.fetch_quotes(syms), 3)
+
+
+@app.middleware("http")
+async def guard_cross_origin_writes(request: Request, call_next):
+    """带非本机 Origin 的写请求直接拒绝。
+
+    CORS 只拦截跨源"读响应"，拦不住简单请求（text/plain 的 POST）已经产生的
+    副作用；浏览器对跨源请求必带 Origin，这里在进路由前挡下。无 Origin 的
+    请求（curl、同源、安卓 WebView 本地页面）不受影响。
+    """
+    origin = request.headers.get("origin")
+    if origin and request.method not in ("GET", "HEAD", "OPTIONS"):
+        from urllib.parse import urlparse
+        host = urlparse(origin).hostname
+        allowed = {"127.0.0.1", "localhost", "10.0.2.2"}
+        if _cors_env:
+            allowed |= {urlparse(o).hostname for o in _cors_origins}
+        if host not in allowed:
+            return JSONResponse(status_code=403, content={
+                "error": "cross_origin_write",
+                "message": f"拒绝来自 {origin} 的跨源写请求；如需放行请配置 WEB_CORS_ORIGINS"})
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -159,30 +195,67 @@ def metrics():
             "cache": cache_stats}
 
 
-def cite_index():
-    with _lock:
-        if "idx" not in _state:
-            _state["idx"] = S.Index()
-        return _state["idx"]
+def cite_index(wait=True):
+    """检索索引；wait=False 时若还没建好就返回 None，不阻塞请求。"""
+    idx = _state.get("idx")
+    if idx is not None:
+        return idx
+    if not wait:
+        return None
+    with _idx_lock:
+        idx = _state.get("idx")
+        if idx is None:
+            idx = S.Index()
+            _state["idx"] = idx
+        return idx
 
 
-def cite(term, book_prefix=None):
-    """把规则定位到具体书页；限定在规则所属的书里找，找不到就返回 None，不编造。"""
-    hits = cite_index().search(term, 20)
+_cite_cache = {}
+_cite_cache_lock = threading.Lock()
+_CITE_CACHE_MAX = 512
+
+
+def cite(term, book_prefix=None, wait=True):
+    """把规则定位到具体书页；限定在规则所属的书里找，找不到就返回 None，不编造。
+
+    检索结果只取决于 term 和 book_prefix，索引构建后不再变化；自选页一次会
+    调用上百次，但实际只有十来个不同词，缓存后首屏从约 5 秒降到约 2 秒。
+    wait=False 用于首屏：索引还在后台构建时先不带页码，也不缓存空结果。
+    """
+    key = (term, book_prefix)
+    with _cite_cache_lock:
+        if key in _cite_cache:
+            return _cite_cache[key]
+    idx = cite_index(wait=wait)
+    if idx is None:
+        return None
+    hits = idx.search(term, 20)
     if book_prefix:
         hits = [h for h in hits if h["parent"]["book"].startswith(book_prefix)]
-    if not hits:
-        return None
-    p = hits[0]["parent"]
-    return {"book": _title(p["book"]), "page": f"{p['page_start']}-{p['page_end']}"}
+    result = None
+    if hits:
+        p = hits[0]["parent"]
+        result = {"book": _title(p["book"]), "page": f"{p['page_start']}-{p['page_end']}"}
+    with _cite_cache_lock:
+        if len(_cite_cache) >= _CITE_CACHE_MAX:
+            _cite_cache.pop(next(iter(_cite_cache)))
+        _cite_cache[key] = result
+    return result
 
 
 def engine():
-    with _lock:
-        if "hybrid" not in _state:
-            _state["hybrid"] = S.Hybrid(str(RAG / "embeddings.npy"))
+    hybrid = _state.get("hybrid")
+    if hybrid is not None:
+        return hybrid
+    with _engine_lock:
+        hybrid = _state.get("hybrid")
+        if hybrid is None:
+            # 复用引用索引，避免 Hybrid 内部再分词一遍；向量模型延迟到首次检索再加载
+            hybrid = S.Hybrid(str(RAG / "embeddings.npy"), idx=cite_index(),
+                              load_model=False)
+            _state["hybrid"] = hybrid
             _state["books"] = _load_books()
-        return _state["hybrid"]
+        return hybrid
 
 
 def _title(book_stem):
@@ -261,6 +334,15 @@ _DATA_CACHE = {}          # (symbol, 日期) -> (data, data_text, keywords)
 _DATA_CACHE_MAX = 2000
 
 
+class QueryDataError(Exception):
+    """问题里识别出了标的，但行情/指标获取失败。区别于"没识别到标的"。"""
+
+    def __init__(self, symbol, reason):
+        self.symbol = symbol
+        self.reason = reason
+        super().__init__(f"{symbol} 行情/指标获取失败：{reason}")
+
+
 def _query_data(query: str):
     """从问题里解析标的并取当日行情与指标。
 
@@ -307,8 +389,10 @@ def _query_data(query: str):
         data["change_pct"] = q.get("change_pct")
         return data, text, keywords
     except Exception as e:
+        # 已识别出标的但取数失败：不能静默降级成"方法讲解"——用户问的是这只票，
+        # 拿书本泛泛而谈会被当成个股结论。显式报错，让调用方转成 503。
         logger.warning("查询 %s 的行情失败: %s", sym, e)
-        return None, "", []
+        raise QueryDataError(sym, f"{type(e).__name__}: {e}") from e
 
 
 def _facts_text(data, facts, rule, keywords):
@@ -356,8 +440,10 @@ def _facts_text(data, facts, rule, keywords):
     pat_txt = "；".join(f"{p.get('name')}（{p.get('evidence')}）"
                         for p in patterns if isinstance(p, dict)) if patterns else "无"
     gap = facts.get("gap") or {}
+    gap_from = gap.get("lower") if gap.get("lower") is not None else gap.get("from")
+    gap_to = gap.get("upper") if gap.get("upper") is not None else gap.get("to")
     gap_txt = ("无可识别的跳空" if not (isinstance(gap, dict) and gap.get("has"))
-               else f"{gap.get('direction', '')}跳空：{gap.get('from')}~{gap.get('to')}")
+               else f"{gap.get('direction', '')}跳空：{gap_from}~{gap_to}")
 
     lines = [
         "【标的】%s（%s）" % (data["name"], data["symbol"]),
@@ -460,26 +546,78 @@ def health():
     return {"ok": True, "loaded": "hybrid" in _state}
 
 
+_warm_lock = threading.Lock()
+_warm_started = {"model": False}
+
+
+@app.post("/api/warm", dependencies=[])
+def warm():
+    """用户聚焦搜索框时提前加载向量模型；重复调用只启动一次。"""
+    with _warm_lock:
+        if not _warm_started["model"]:
+            _warm_started["model"] = True
+            threading.Thread(target=lambda: engine().warm_model(), daemon=True).start()
+    hybrid = _state.get("hybrid")
+    ready = hybrid is not None and hybrid.st is not None
+    return {"ok": True, "status": "ready" if ready else "warming"}
+
+
 @app.get("/api/books")
 def books():
-    with _lock:
-        if "books" not in _state:
-            _state["books"] = _load_books()
-        return _state["books"]
+    cached = _state.get("books")
+    if cached is None:
+        cached = _load_books()
+        _state["books"] = cached
+    return cached
 
 
 @app.on_event("startup")
 def _warm_index():
-    """后台预热检索模型，避免用户第一次搜索等十几秒。"""
+    """后台预热检索模型，避免用户第一次搜索等十几秒。
+
+    延迟几秒再开跑：先让首页和 /api/books 立刻返回；预热分阶段执行，
+    引用索引和向量模型各自懒加载，互不阻塞其他请求。
+    """
     def _load():
+        time.sleep(2)
         try:
-            cite_index()                 # BM25 索引，构建约 7 秒，自选页首次打开要用
-            engine()                     # 向量模型
+            cite_index()                 # BM25 索引，有磁盘分词缓存时约 0.4 秒
+            time.sleep(8)                # 先让首页/自选的首屏请求跑完
+            engine().warm_model()        # 向量模型（约 11 秒），没有请求时再加载
             logger.info("检索模型预热完成")
         except Exception as e:                      # 预热失败不影响服务启动
             logger.warning("检索模型预热失败: %s", e)
 
     threading.Thread(target=_load, daemon=True).start()
+
+    def _sim_loop():
+        time.sleep(6)
+        while True:
+            try:
+                psim.tick()
+            except Exception:                       # 撮合失败不拖垮服务
+                logger.exception("个人模拟盘撮合失败")
+            time.sleep(5)
+
+    threading.Thread(target=_sim_loop, daemon=True).start()
+
+
+# 后台撮合线程每 5 秒跑一次 tick，/api/sim/state 不必每次请求再撮合一轮：
+# 行情慢时请求线程会在 LOCK 上排队，前端 15 秒超时后重试进一步堆积。
+# 这里限频：距上次 tick 不足 2 秒就直接读状态（下单接口仍会即时 tick）。
+_SIM_REQ_TICK_GAP = 2.0
+_sim_last_tick = 0.0
+_sim_tick_gate = threading.Lock()
+
+
+def _sim_tick_throttled():
+    global _sim_last_tick
+    now = time.monotonic()
+    with _sim_tick_gate:
+        if now - _sim_last_tick < _SIM_REQ_TICK_GAP:
+            return
+        _sim_last_tick = now
+    psim.tick()
 
 
 @app.post("/api/search")
@@ -503,7 +641,12 @@ def search(req: SearchReq):
 @app.post("/api/ask")
 def ask(req: AskReq):
     t0 = time.time()
-    data, data_text, keywords = _query_data(req.query)
+    try:
+        data, data_text, keywords = _query_data(req.query)
+    except QueryDataError as e:
+        raise HTTPException(status_code=503, detail={
+            "error": "quote_unavailable", "symbol": e.symbol,
+            "message": f"已识别标的 {e.symbol}，但{e.reason}；为避免给出无数据支撑的个股结论，本次不作答，请稍后重试"}) from e
     hits = (_select_hits(req, keywords) if data
             else engine().search(req.query, req.top_k, req.books,
                                  _effective_sources(req)))
@@ -554,7 +697,12 @@ def _sse(obj) -> str:
 def ask_stream(req: AskReq):
     """边生成边推送：meta（标的实时数据与出处）→ delta（答案片段）→ done。"""
     t0 = time.time()
-    data, data_text, keywords = _query_data(req.query)
+    try:
+        data, data_text, keywords = _query_data(req.query)
+    except QueryDataError as e:
+        raise HTTPException(status_code=503, detail={
+            "error": "quote_unavailable", "symbol": e.symbol,
+            "message": f"已识别标的 {e.symbol}，但{e.reason}；为避免给出无数据支撑的个股结论，本次不作答，请稍后重试"}) from e
     hits = (_select_hits(req, keywords) if data
             else engine().search(req.query, req.top_k, req.books,
                                  _effective_sources(req)))
@@ -631,7 +779,7 @@ def _sources(hits):
 
 
 class WatchReq(BaseModel):
-    code: str = Field(..., min_length=6, max_length=8, pattern=r"^(?:\d{6}|(?:sh|sz|bj)\d{6})$")
+    code: str = Field(..., min_length=1, max_length=40)
     group_id: int = 1
 
 
@@ -647,6 +795,10 @@ def _parse_symbol(symbol):
     value = symbol.strip()
     if not value:
         raise ValueError("证券代码不能为空")
+    if value[:3].lower() in ("cni", "csi") and value[3:].isdigit():
+        if len(value) != 9:
+            raise ValueError(f"无效指数代码: {symbol}")
+        return value[:3].lower() + value[3:]
     if value[:2] in ("sh", "sz", "bj"):
         if len(value) != 8 or not value[2:].isdigit():
             raise ValueError(f"无效证券代码: {symbol}")
@@ -664,10 +816,51 @@ def _normalize_symbol(symbol):
         raise HTTPException(status_code=422, detail=str(e)) from e
 
 
+def _cite_fast(term, book_prefix=None):
+    """自选页用：索引还没建好时不等待，先返回不带页码的结果。"""
+    return cite(term, book_prefix, wait=False)
+
+
 def _empty_analysis():
     return {"action": "数据不足", "score": 0, "target_position": None,
             "votes": [], "skipped": [], "metrics": {}, "tf": {},
             "week": {}, "month": {}, "notes": []}
+
+
+_PLAN_WARMING = set()
+_PLAN_FAIL = {}
+_PLAN_LOCK = threading.Lock()
+PLAN_FAIL_TTL = 120
+
+
+def _plan_warm(pairs):
+    for sym, px in pairs:
+        try:
+            mtf.plan_summary(sym, px)
+            with _PLAN_LOCK:
+                _PLAN_FAIL.pop(sym, None)
+        except Exception as e:  # noqa: BLE001 — 单只失败不影响列表，但要留下原因
+            logger.exception("计划摘要计算失败 %s", sym)
+            with _PLAN_LOCK:
+                _PLAN_FAIL[sym] = (time.time(), f"{type(e).__name__}: {e}")
+        finally:
+            with _PLAN_LOCK:
+                _PLAN_WARMING.discard(sym)
+
+
+def _queue_plan_warm(pairs):
+    todo = []
+    with _PLAN_LOCK:
+        for sym, px in pairs:
+            if sym in _PLAN_WARMING:
+                continue
+            fail = _PLAN_FAIL.get(sym)
+            if fail and time.time() - fail[0] < PLAN_FAIL_TTL:
+                continue
+            _PLAN_WARMING.add(sym)
+            todo.append((sym, px))
+    if todo:
+        threading.Thread(target=_plan_warm, args=(todo,), daemon=True).start()
 
 
 def _watch_items(group_id=None):
@@ -681,20 +874,164 @@ def _watch_items(group_id=None):
         quotes, quote_ok = {}, False
         logger.warning("quote fetch failed: %s", e)
     out = []
-    for s in syms:
+    def _one(s):
         q = quotes.get(s) or {}
-        item = {"symbol": s, "code": q.get("code", s[2:]), "name": q.get("name", s),
+        item = {"symbol": s,
+                "code": q.get("code") or (s[3:] if s[:3] in ("cni", "csi") else s[2:]),
+                "name": q.get("name", s),
                 "price": q.get("price"), "change_pct": q.get("change_pct"),
                 "change": q.get("change"), "high": q.get("high"), "low": q.get("low"),
-                "volume": q.get("volume"), "error": None if s in quotes else "暂无行情"}
+                "volume": q.get("volume"), "error": None if s in quotes else "暂无行情",
+                "realtime": q.get("realtime", True),
+                "price_date": q.get("price_date")}
         try:
-            item.update(mtf.analyze(s, q.get("price"), cite))
-        except Exception as e:
+            item.update(mtf.analyze(s, q.get("price"), _cite_fast))
+        except Exception as e:  # noqa: BLE001
             item.update(_empty_analysis())
             item["action"] = "数据异常"
             item["error"] = f"{type(e).__name__}: {e}"
-        out.append(item)
+        return item
+
+    # 自选一次要算几十只，串行约 5 秒；I/O 与指标计算并发后约 1 秒。
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(syms))) as ex:
+        out = list(ex.map(_one, syms))
+
+    # 计划摘要不阻塞首屏：命中缓存就直接给，没算过的交给后台线程补。
+    now = time.time()
+    pairs = []
+    for it in out:
+        if it.get("error") or it.get("action") in ("数据不足", "数据异常"):
+            it["plan"] = {"error": it.get("error") or f"{it.get('action')}，无法计算计划"}
+            continue
+        day_date = (it.get("metrics") or {}).get("trade_date") or ""
+        px = it.get("price")
+        plan = mtf.cached_plan(it["symbol"], day_date, px)
+        if plan is None:
+            with _PLAN_LOCK:
+                fail = _PLAN_FAIL.get(it["symbol"])
+            if fail and now - fail[0] < PLAN_FAIL_TTL:
+                plan = {"error": fail[1]}
+            else:
+                if px:
+                    it["plan_pending"] = True
+                    pairs.append((it["symbol"], px))
+                else:
+                    plan = {"error": "现价不可用，无法计算计划"}
+        it["plan"] = plan
+    _queue_plan_warm(pairs)
     return out, quote_ok
+
+
+def _canonical_watch_symbol(raw):
+    """把搜索结果的 symbol 规范成自选链路支持的 8/9 字符代码。
+
+    只接受 A 股/ETF 和国证、中证指数；美股、港股、期货等暂不支持自选分析。
+    """
+    import data_source as ds
+
+    s = str(raw or "").strip()
+    if s[:4].lower() in ("cni:", "csi:"):
+        return s[:3].lower() + s[4:] if s[4:].isdigit() else None
+    if s[:3].lower() in ("cni", "csi") and s[3:].isdigit():
+        return s[:3].lower() + s[3:]
+    if s[:2].lower() in ("sh", "sz", "bj") and s[2:].isdigit():
+        if s[:2].lower() == "sz" and s[2:] == "000300":
+            return "sh000300"            # 沪深300 只能走沪市代码
+        return s.lower()
+    if s.isdigit() and len(s) == 6:
+        sym = ds.to_symbol(s)
+        if sym[:3] in ("cni", "csi") or sym[:2] in ("sh", "sz", "bj"):
+            return sym
+    return None
+
+
+_WATCH_SEARCH_CACHE = {}
+_WATCH_SEARCH_LOCK = threading.Lock()
+_WATCH_SEARCH_TTL = 60
+_WATCH_SEARCH_MAX = 256
+
+
+def _watch_candidates(query):
+    """名称/代码搜索，只返回自选页能分析的标的。"""
+    key = query.strip().lower()
+    with _WATCH_SEARCH_LOCK:
+        hit = _WATCH_SEARCH_CACHE.get(key)
+        if hit and time.time() - hit[0] < _WATCH_SEARCH_TTL:
+            return hit[1]
+    import global_source as gs
+
+    best, order = {}, []
+    for h in gs.search(query, limit=20):
+        if h.get("source") in ("内置指数表", "别名表"):
+            continue
+        sym = _canonical_watch_symbol(h.get("symbol"))
+        if not sym:
+            continue
+        if sym[:3] in ("cni", "csi"):
+            code = sym[3:]
+        elif sym[:2] in ("sh", "sz", "bj"):
+            code = sym[2:]
+        else:
+            code = sym
+        name = h.get("name") or code
+        nkey = re.sub(r"\s+", "", name).lower()
+        rank = 3 if h.get("source") in ("国证官网", "中证官网") else 1
+        item = {"symbol": sym, "code": code, "name": name,
+                "market": h.get("market") or "", "source": h.get("source") or ""}
+        if nkey not in best:
+            order.append(nkey)
+            best[nkey] = (rank, item)
+        elif rank > best[nkey][0]:
+            best[nkey] = (rank, item)      # 同名时优先国证/中证官网，避免指数被当成同号个股
+    out = [best[k][1] for k in order]
+    with _WATCH_SEARCH_LOCK:
+        # 前端每输入一个前缀就搜一次，不清理的话常驻服务会无限堆积词条
+        if len(_WATCH_SEARCH_CACHE) >= _WATCH_SEARCH_MAX:
+            now = time.time()
+            for k in [k for k, v in _WATCH_SEARCH_CACHE.items()
+                      if now - v[0] >= _WATCH_SEARCH_TTL]:
+                _WATCH_SEARCH_CACHE.pop(k, None)
+            if len(_WATCH_SEARCH_CACHE) >= _WATCH_SEARCH_MAX:
+                _WATCH_SEARCH_CACHE.pop(next(iter(_WATCH_SEARCH_CACHE)))
+        _WATCH_SEARCH_CACHE[key] = (time.time(), out)
+    return out
+
+
+def _resolve_watch_query(value):
+    """自选添加：代码直接规范化；名称走搜索，唯一或精确匹配才接受。"""
+    v = str(value).strip()
+    if not v:
+        raise ValueError("证券代码或名称不能为空")
+    if re.fullmatch(r"(?:cni|csi)\d{6}", v, re.I):
+        return v[:3].lower() + v[3:]
+    if re.fullmatch(r"(?:sh|sz|bj)\d{6}", v, re.I):
+        return v.lower()
+    if v.isdigit() and len(v) == 6:
+        return _canonical_watch_symbol(v) or v
+    cands = _watch_candidates(v)
+    if not cands:
+        raise ValueError(f"没有找到可加入自选的标的：{value}")
+    norm = lambda s: re.sub(r"\s+", "", s).lower()
+    exact = [h for h in cands if norm(h["name"]) == norm(v)]
+    if len(exact) == 1:
+        return exact[0]["symbol"]
+    if len(cands) == 1:
+        return cands[0]["symbol"]
+    names = "；".join(f"{h['code']} {h['name']}" for h in cands[:5])
+    raise ValueError(f"匹配到多个标的，请从下拉列表选择：{names}")
+
+
+@app.get("/api/watchlist/search")
+def watch_search(q: str):
+    q = q.strip()
+    if not q:
+        return {"items": []}
+    try:
+        return {"items": _watch_candidates(q)[:10]}
+    except Exception as e:
+        raise HTTPException(status_code=503,
+                            detail=f"搜索接口不可用：{type(e).__name__}: {e}") from e
 
 
 @app.get("/api/watchlist")
@@ -709,9 +1046,13 @@ def watch_list(group_id: int | None = None):
 @app.post("/api/watchlist")
 def watch_add(req: WatchReq):
     try:
-        sym = rt.add(_parse_symbol(req.code), req.group_id)
+        sym = rt.add(_resolve_watch_query(req.code), req.group_id)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     except Exception as e:
-        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        logger.exception("加入自选失败 %s", req.code)
+        raise HTTPException(status_code=500,
+                            detail=f"{type(e).__name__}: {e}") from e
     return {"ok": True, "symbol": sym, "group_id": req.group_id}
 
 
@@ -722,7 +1063,9 @@ def watch_del(code: str, group_id: int | None = None):
     except HTTPException:
         raise
     except Exception as e:
-        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        logger.exception("移除自选失败 %s", code)
+        raise HTTPException(status_code=500,
+                            detail=f"{type(e).__name__}: {e}") from e
     return {"ok": True, "symbol": sym}
 
 
@@ -774,6 +1117,12 @@ class AccountReq(BaseModel):
     cash: float
 
 
+class FundReq(BaseModel):
+    code: str = Field(..., min_length=1)
+    shares: float = Field(..., gt=0)
+    cost: float = Field(..., gt=0)
+
+
 def _position_suggestion(action, delta_lots):
     """可执行动作只由「目标股数 − 实际持股」决定。
 
@@ -798,6 +1147,9 @@ def _position_suggestion(action, delta_lots):
 def positions_list():
     cash = pos.get_cash()
     items = pos.list_positions()
+    # 行情缺失的持仓不能静默按 0 计入 equity：那会把目标股数算小，
+    # 对仍有报价的持仓给出错误的"减 X 手"。缺任何一只就只给规则方向，不给手数。
+    missing = [i["symbol"] for i in items if i.get("market_value") is None]
     equity = cash + sum(i["market_value"] for i in items
                         if i.get("market_value") is not None)
     out = []
@@ -812,7 +1164,7 @@ def positions_list():
             except Exception as e:
                 logger.warning("持仓分析失败 %s: %s", it["symbol"], e)
         target_shares = delta_lots = None
-        if price and target_position is not None:
+        if price and target_position is not None and not missing:
             target_shares = int(round(target_position * equity / price / 100)) * 100
             delta_lots = int(round((target_shares - it["shares"]) / 100))
         sug, conflict = _position_suggestion(action, delta_lots)
@@ -824,7 +1176,12 @@ def positions_list():
             "target_shares": target_shares, "delta_lots": delta_lots,
             "rule_action": action, "suggestion": sug, "action_conflict": conflict,
         })
-    return {"cash": round(cash, 2), "equity": round(equity, 2), "items": out}
+    resp = {"cash": round(cash, 2), "equity": round(equity, 2), "items": out}
+    if missing:
+        resp["equity_complete"] = False
+        resp["warning"] = ("行情缺失：" + "、".join(missing) +
+                           "。总资产不完整，本次不计算目标股数与加减手数")
+    return resp
 
 
 @app.post("/api/positions")
@@ -871,6 +1228,136 @@ def account_set(req: AccountReq):
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
     return {"ok": True, "cash": cash}
+
+
+@app.get("/api/funds")
+def funds_list():
+    return pos.list_funds()
+
+
+@app.post("/api/funds")
+def funds_add(req: FundReq):
+    try:
+        saved = pos.upsert_fund(req.code, req.shares, req.cost)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("保存基金持仓失败 %s", req.code)
+        raise HTTPException(status_code=500,
+                            detail=f"{type(e).__name__}: {e}") from e
+    return {"ok": True, **saved}
+
+
+@app.delete("/api/funds/{code}")
+def funds_del(code: str):
+    try:
+        code = pos.remove_fund(code)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("删除基金持仓失败 %s", code)
+        raise HTTPException(status_code=500,
+                            detail=f"{type(e).__name__}: {e}") from e
+    return {"ok": True, "code": code}
+
+
+@app.get("/api/fund/search")
+def fund_search(q: str):
+    try:
+        return {"items": fs.search(q, limit=10)}
+    except Exception as e:
+        raise HTTPException(status_code=503,
+                            detail=f"基金搜索接口不可用：{type(e).__name__}: {e}") from e
+
+
+_FUND_ADVICE_TTL = 600
+_fund_advice_cache = {}
+_fund_advice_lock = threading.Lock()
+
+
+def _fund_advice(code: str):
+    """按基金最新披露的前十大股票持仓，逐只跑多周期规则后按占净值比例加权。
+
+    这是「穿透持仓」的建议：季报有滞后，且只覆盖前十大；拿不到持仓或行情时
+    明确返回 ok=False，不硬凑方向。
+    """
+    code = str(code).strip()
+    if not (len(code) == 6 and code.isdigit()):
+        raise ValueError(f"无效基金代码: {code}")
+    with _fund_advice_lock:
+        hit = _fund_advice_cache.get(code)
+        if hit and time.time() - hit[0] < _FUND_ADVICE_TTL:
+            return hit[1]
+
+    rows = fs.holdings(code)
+    if not rows:
+        result = {"ok": False,
+                  "error": "该基金未披露股票持仓（可能是债券/FOF基金），无法按持仓给出建议"}
+    else:
+        symbols = [r["symbol"] for r in rows]
+        try:
+            quotes = cached_quotes(symbols)
+        except Exception:  # noqa: BLE001 — 缺实时价时仍可用收盘价分析
+            quotes = {}
+
+        def _one(h):
+            item = dict(h)
+            q = quotes.get(h["symbol"]) or {}
+            try:
+                a = mtf.analyze(h["symbol"], q.get("price"), cite)
+            except Exception as e:  # noqa: BLE001
+                item.update(action=None, score=None,
+                            error=f"{type(e).__name__}: {e}")
+                return item
+            item.update(action=a.get("action"), score=a.get("score"),
+                        target_position=a.get("target_position"))
+            return item
+
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=min(8, len(symbols))) as ex:
+            analyzed = list(ex.map(_one, rows))
+        valid = [x for x in analyzed
+                 if x.get("score") is not None and x.get("action") not in (None, "数据不足")]
+        if not valid:
+            result = {"ok": False,
+                      "error": "前十大持仓的行情或历史数据不足，暂时无法给出建议"}
+        else:
+            wsum = sum(x["weight"] for x in valid)
+            score = round(sum(x["weight"] * x["score"] for x in valid) / wsum, 2)
+            action, target = mtf.action_for_score(score)
+            direction = 1 if score > 0 else -1 if score < 0 else 0
+            agree = sum(x["weight"] for x in valid
+                        if (x["score"] > 0) - (x["score"] < 0) == direction) / wsum
+            drivers = sorted(valid, key=lambda x: x["weight"] * abs(x["score"]),
+                             reverse=True)[:3]
+            result = {
+                "ok": True, "action": action, "score": score,
+                "target_position": target,
+                "coverage": round(sum(x["weight"] for x in valid) / 100, 4),
+                "disclosed": round(sum(x["weight"] for x in rows) / 100, 4),
+                "analyzed": len(valid), "total": len(rows),
+                "agree_pct": round(agree * 100, 1),
+                "drivers": [{"code": x["code"], "name": x["name"],
+                             "weight": x["weight"], "action": x["action"],
+                             "score": x["score"]} for x in drivers],
+                "note": "按最新披露的前十大股票持仓加权，季报披露存在滞后；"
+                        "覆盖不足时仅作方向参考",
+            }
+    with _fund_advice_lock:
+        _fund_advice_cache[code] = (time.time(), result)
+    return result
+
+
+@app.get("/api/fund/{code}/advice")
+def fund_advice(code: str):
+    try:
+        return _fund_advice(code)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except Exception as e:
+        logger.exception("基金持仓建议失败 %s", code)
+        raise HTTPException(status_code=503,
+                            detail=f"{type(e).__name__}: {e}") from e
 
 
 @app.get("/api/snapshots")
@@ -938,6 +1425,120 @@ def paper_trades():
     return {"items": items}
 
 
+# ---------------------------------------------------------------------------
+# 个人模拟盘
+# ---------------------------------------------------------------------------
+
+class SimOrderReq(BaseModel):
+    symbol: str
+    side: str
+    order_type: str = "limit"
+    price: Optional[float] = None
+    shares: int
+
+
+class SimConditionReq(BaseModel):
+    symbol: str
+    side: str
+    trigger_type: str
+    trigger_price: float
+    order_type: str = "limit"
+    price: Optional[float] = None
+    shares: int
+
+
+class SimResetReq(BaseModel):
+    initial: float = 1_000_000
+
+
+def _sim_enrich(state):
+    syms = set()
+    for key in ("positions", "orders", "trades", "conditions"):
+        for it in state.get(key) or []:
+            if it.get("symbol"):
+                syms.add(it["symbol"])
+    quotes = {}
+    if syms:
+        try:
+            quotes = cached_quotes(sorted(syms))
+        except Exception as e:                 # noqa: BLE001
+            logger.warning("个人模拟盘补名称失败: %s", e)
+    for key in ("positions", "orders", "trades", "conditions"):
+        for it in state.get(key) or []:
+            raw = it.get("symbol") or ""
+            q = quotes.get(raw) or {}
+            it["code"] = q.get("code") or (raw[2:] if raw[:2] in ("sh", "sz", "bj") else raw)
+            it["name"] = q.get("name") or raw
+    return state
+
+
+@app.get("/api/sim/state")
+def sim_state():
+    tick_error = None
+    try:
+        _sim_tick_throttled()
+    except Exception as e:                     # noqa: BLE001 — 状态仍要能看
+        logger.exception("个人模拟盘撮合失败")
+        tick_error = f"{type(e).__name__}: {e}"
+    state = _sim_enrich(psim.get_state())
+    if tick_error:
+        state["tick_error"] = tick_error
+    return state
+
+
+@app.get("/api/sim/quote/{symbol}")
+def sim_quote(symbol: str):
+    try:
+        return psim.get_quote(symbol)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.post("/api/sim/order")
+def sim_place_order(req: SimOrderReq):
+    try:
+        order = psim.place_order(req.symbol, req.side, req.order_type,
+                                 req.price, req.shares)
+        tick = psim.tick()
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    return {"order": order, "tick": tick}
+
+
+@app.post("/api/sim/orders/{order_id}/cancel")
+def sim_cancel_order(order_id: int):
+    try:
+        return psim.cancel_order(order_id)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.post("/api/sim/condition")
+def sim_add_condition(req: SimConditionReq):
+    try:
+        return psim.add_condition(req.symbol, req.side, req.trigger_type,
+                                  req.trigger_price, req.order_type,
+                                  req.price, req.shares)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.post("/api/sim/conditions/{cid}/cancel")
+def sim_cancel_condition(cid: int):
+    try:
+        return psim.cancel_condition(cid)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+@app.post("/api/sim/reset")
+def sim_reset(req: SimResetReq):
+    try:
+        return psim.reset(req.initial)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+
+
 
 def _validated_bars(df, symbol, period, tcol):
     """空数据和缺字段显式报错，避免后续缺列异常或生成伪 K 线。"""
@@ -982,16 +1583,26 @@ def _wave_overlay(df, result, tcol):
     strict_keys = {tuple(int(x[0]) for x in g["pivots"]) for g in strict}
     groups = [pack(g) for g in strict]
     relaxed = []
-    for g in wv.wave_groups(df, strict=False):
+    for g in wv.wave_groups(df, strict=False, trend_only=False):
         if tuple(int(x[0]) for x in g["pivots"]) in strict_keys:
             continue
         item = pack(g)
         item["relaxed"] = True
+        # 说明它为什么没进主图：楔形 / 失败五浪 / 比例不合
+        if g.get("pattern") != "推动浪":
+            item["why"] = "终结楔形（浪4 与浪1 重叠）"
+        elif g.get("failed"):
+            item["why"] = "浪5 未创新极值（截断）"
+        else:
+            item["why"] = "回撤比例未过"
         relaxed.append(item)
 
     current = series(result.get("pivots") or [])
     valid = bool(result.get("valid")) and len(current) == 6
-    if valid:
+    # 彩色浪线只代表"趋势推动浪"；终结楔形/失败五浪即使当前有效，也只画灰色候选
+    clean_current = (valid and result.get("pattern") == "推动浪"
+                     and not result.get("failed"))
+    if clean_current:
         # 当前结构是评分用的口径，必须出现在图上；若贪心分段没选中它，补一组。
         key = [p["i"] for p in current]
         if not any([p["i"] for p in g["pivots"]] == key for g in groups):
@@ -1008,7 +1619,7 @@ def _wave_overlay(df, result, tcol):
                 "pivots": current, "current": True,
             })
     for g in groups:
-        if valid and [p["i"] for p in g["pivots"]] == [p["i"] for p in current]:
+        if clean_current and [p["i"] for p in g["pivots"]] == [p["i"] for p in current]:
             g["current"] = True
 
     degree_map = {}
@@ -1018,8 +1629,23 @@ def _wave_overlay(df, result, tcol):
             "threshold_pct": g["threshold_pct"], "count": 0})
         item["count"] += 1
 
+    # 前瞻推演与关键价位：都只用于画图，不参与评分（见 projection.py 的说明）
+    structure = (result.get("pivots") if result.get("valid")
+                 and len(result.get("pivots") or []) == 6 else None)
+    try:
+        forecast = proj.build_forecast(df, result, strict)
+    except Exception as e:                       # noqa: BLE001
+        logger.exception("forecast failed")
+        forecast = {"ok": False, "why": f"推演失败：{type(e).__name__}: {e}"}
+    try:
+        levels = proj.key_levels(df, structure)
+    except Exception as e:                       # noqa: BLE001
+        logger.exception("levels failed")
+        levels = {"support": [], "resistance": [], "note": f"价位计算失败：{type(e).__name__}"}
+
     overlay = {
         "valid": bool(result.get("valid")),
+        "scored": bool(result.get("valid") and result.get("sid")),
         "why": result.get("why") or "",
         "direction": result.get("direction"),
         "pattern": result.get("pattern"),
@@ -1027,8 +1653,10 @@ def _wave_overlay(df, result, tcol):
         "groups": groups,
         "relaxed": relaxed,
         "degrees": [degree_map[k] for k in sorted(degree_map)],
-        "candidate": [] if valid else current,
+        "candidate": [] if clean_current else current,
         "fib": None,
+        "forecast": forecast,
+        "levels": levels,
     }
 
     if valid:
@@ -1083,7 +1711,17 @@ def _chart_bars(sym, period, limit):
                 df = longer
     else:
         import data_source as ds
-        df = ds.fetch_minute(sym, int(period[1:]), 1023)
+        if sym[:3] in ("cni", "csi"):
+            raise HTTPException(status_code=422,
+                                detail=f"{sym} 是指数，暂不提供分钟线")
+        try:
+            df = ds.fetch_minute(sym, int(period[1:]), 1023)
+        except ValueError as e:
+            # 新股/停牌标的新浪返回空：是"没有数据"，不是服务端错误
+            raise HTTPException(status_code=404, detail=str(e)) from e
+        except Exception as e:               # noqa: BLE001 — 上游接口故障
+            raise HTTPException(status_code=502,
+                                detail=f"分钟线接口不可用：{type(e).__name__}: {e}") from e
         tcol = "trade_time"
     return _validated_bars(df, sym, period, tcol).tail(limit).reset_index(drop=True), tcol
 
@@ -1315,11 +1953,13 @@ def review():
                                     "messages": [{"role": "user", "content": prompt}]},
                               timeout=60)
             if r.status_code != 200:
-                return {"symbol": it["symbol"], "comment": f"接口 {r.status_code}"}
+                return {"symbol": it["symbol"], "error": f"接口 {r.status_code}",
+                        "comment": ""}
             return {"symbol": it["symbol"],
                     "comment": r.json()["choices"][0]["message"]["content"].strip()}
         except Exception as e:
-            return {"symbol": it["symbol"], "comment": f"失败：{type(e).__name__}"}
+            return {"symbol": it["symbol"], "error": f"{type(e).__name__}: {e}",
+                    "comment": ""}
 
     with ThreadPoolExecutor(max_workers=max(len(items), 1)) as ex:
         out = list(ex.map(ask, items))

@@ -20,7 +20,10 @@ DATA_DIR = os.path.join(BASE, "data")
 UA = {"User-Agent": "Mozilla/5.0"}
 
 EM_URL = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
-TX_URL = "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+TX_URLS = (
+    "https://proxy.finance.qq.com/ifzqgtimg/appstock/app/fqkline/get",
+    "https://web.ifzq.gtimg.cn/appstock/app/fqkline/get",
+)
 
 KC50_SECID = "1.000688"
 KC50_TX = "sh000688"
@@ -69,7 +72,15 @@ def fetch_eastmoney(secid: str, beg: str, end: str) -> pd.DataFrame:
 
 def fetch_tencent(symbol: str, beg: str, end: str) -> pd.DataFrame:
     """腾讯日线（前复权）。列：date open high low close volume"""
-    j = _json(TX_URL, {"param": f"{symbol},day,{beg},{end},2000,qfq"})
+    j, last_err = None, None
+    for url in TX_URLS:
+        try:
+            j = _json(url, {"param": f"{symbol},day,{beg},{end},2000,qfq"}, tries=2)
+            break
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+    if j is None:
+        raise RuntimeError(f"腾讯行情接口全部失败: {last_err}")
     if j.get("code") not in (0, None):
         raise RuntimeError(f"腾讯接口报错: {j.get('msg')}")
     node = j["data"][symbol]
@@ -238,6 +249,9 @@ def find_pivots(df: pd.DataFrame, k: int = 2, atr_mult: float = 1.0) -> pd.DataF
             legs.append(rec)
             history.append(rec)
 
+    if not history:
+        return pd.DataFrame(columns=["idx", "kind", "price", "confirm_idx",
+                                     "superseded_at", "date", "confirm_date", "atr"])
     out = pd.DataFrame(history)
     out["date"] = pd.to_datetime(dates[out["idx"].to_numpy()])
     out["confirm_date"] = pd.to_datetime(dates[out["confirm_idx"].to_numpy()])

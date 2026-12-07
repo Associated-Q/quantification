@@ -1,0 +1,11 @@
+# 打包中间产物
+build/
+bin/
+.keystore/
+.toolchain/
+.vendor-wheels/
+
+# 由 prepare_assets.py / vendor_py.py 生成
+app/src/main/python/server/
+local.properties
+.gradle/

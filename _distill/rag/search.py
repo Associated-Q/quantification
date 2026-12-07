@@ -31,12 +31,37 @@ def tokenize(s: str):
 
 class Index:
     def __init__(self, rag_dir=os.path.join(HERE, "..", "rag")):
+        children_path = os.path.join(rag_dir, "children.jsonl")
         self.children = [json.loads(l) for l in
-                         open(os.path.join(rag_dir, "children.jsonl"), encoding="utf-8")]
+                         open(children_path, encoding="utf-8")]
         self.parents = {json.loads(l)["parent_id"]: json.loads(l)
-                        for l in open(os.path.join(rag_dir, "parents.jsonl"), encoding="utf-8")}
-        self.corpus = [tokenize(c["text"]) for c in self.children]
+                        for l in open(os.path.join(rag_dir, "parents.jsonl"),
+                                      encoding="utf-8")}
+        self.corpus = self._load_corpus(children_path)
         self.bm25 = BM25Okapi(self.corpus)
+
+    def _load_corpus(self, children_path):
+        """分词结果缓存到磁盘：6078 个子块用 jieba 切一遍约 7 秒，启动时没必要重算。"""
+        import pickle
+        stamp = [os.path.getmtime(children_path), os.path.getsize(children_path)]
+        cache = os.path.join(os.path.dirname(children_path), "bm25_tokens.pkl")
+        try:
+            with open(cache, "rb") as f:
+                payload = pickle.load(f)
+            if (payload.get("version") == 1 and payload.get("stamp") == stamp
+                    and len(payload.get("corpus") or []) == len(self.children)):
+                return payload["corpus"]
+        except Exception:  # noqa: BLE001 — 缓存缺失/损坏时回退重算
+            pass
+        corpus = [tokenize(c["text"]) for c in self.children]
+        try:
+            tmp = cache + ".tmp"
+            with open(tmp, "wb") as f:
+                pickle.dump({"version": 1, "stamp": stamp, "corpus": corpus}, f, protocol=4)
+            os.replace(tmp, cache)
+        except Exception:  # noqa: BLE001 — 写缓存失败不影响检索
+            pass
+        return corpus
 
     def search(self, query: str, top_k: int = 5):
         scores = self.bm25.get_scores(tokenize(query))
@@ -121,19 +146,38 @@ def llm_rerank(query, hits, top_k=5):
 
 
 class Hybrid:
-    """BM25 + 向量 + RRF 融合；RRF 常数 k 可配置，默认 60。"""
+    """BM25 + 向量 + RRF 融合；RRF 常数 k 可配置，默认 60。
 
-    def __init__(self, emb_path=None, model_name="BAAI/bge-small-zh-v1.5"):
+    idx 可传入已构建的 Index，避免和引用索引重复分词；load_model=False 时
+    向量模型延迟到第一次向量检索再加载。
+    """
+
+    def __init__(self, emb_path=None, model_name="BAAI/bge-small-zh-v1.5",
+                 idx=None, load_model=True):
+        import threading
+
         import numpy as np
-        from sentence_transformers import SentenceTransformer
 
-        self.idx = Index()
+        self.idx = idx or Index()
         self.emb = np.load(emb_path or os.path.join(HERE, "embeddings.npy"))
-        # 模型已在本地缓存；优先离线加载，避免启动时联网检查被墙导致数分钟阻塞
-        try:
-            self.st = SentenceTransformer(model_name, local_files_only=True)
-        except Exception:
-            self.st = SentenceTransformer(model_name)
+        self.model_name = model_name
+        self.st = None
+        self._model_lock = threading.Lock()
+        if load_model:
+            self.warm_model()
+
+    def warm_model(self):
+        if self.st is not None:
+            return self.st
+        with self._model_lock:
+            if self.st is None:
+                from sentence_transformers import SentenceTransformer
+                # 模型已在本地缓存；优先离线加载，避免启动时联网检查被墙导致数分钟阻塞
+                try:
+                    self.st = SentenceTransformer(self.model_name, local_files_only=True)
+                except Exception:
+                    self.st = SentenceTransformer(self.model_name)
+        return self.st
 
     def _to_hits(self, ids, scores):
         out, seen = [], set()
@@ -152,6 +196,8 @@ class Hybrid:
         return self._to_hits(order, [sc[i] for i in order])
 
     def _vector(self, q, k):
+        if self.st is None:
+            self.warm_model()
         qv = self.st.encode([q], normalize_embeddings=True)[0]
         sims = self.emb @ qv
         order = sims.argsort()[::-1][:k * 3]
@@ -161,9 +207,12 @@ class Hybrid:
         """返回 (BM25 排序, 向量排序)，供多组 RRF 参数复用，避免重复编码。"""
         return self._bm25(query, k), self._vector(query, k)
 
-    # 口语化短文本（问答/评论）上向量召回的噪声大于收益：实测 qa+comment 子集
-    # 纯 BM25 69% 优于等权混合 58%，故整体降低向量通道权重，让词法匹配主导。
-    VECTOR_WEIGHT = {"book": 0.2, "qa": 0.2, "comment": 0.2, "community": 0.2}
+    # 口语化短文本（问答/评论）上向量召回的噪声大于收益，故整体降低向量通道权重，
+    # 让词法匹配主导。2026-12-08 对照实验（68 条固定评测集，scripts/retrieval_ab.py）：
+    #   权重 0.2：book 98%/0.82，qa+comment 65%/0.49，全体 85%/0.69
+    #   权重 0.1：book 98%/0.81，qa+comment 77%/0.52，全体 90%/0.70  ← 采用
+    #   权重 0.05：qa+comment 73%/0.52；按来源分层（book 0.2 / qa 0.05）反而更差（58%）。
+    VECTOR_WEIGHT = {"book": 0.1, "qa": 0.1, "comment": 0.1, "community": 0.1}
 
     @classmethod
     def _weights(cls):

@@ -1,7 +1,8 @@
 """持仓与账户资金管理。
 
-表（与 web/app.py 的 /api/positions、/api/account 对接）：
+表（与 web/app.py 的 /api/positions、/api/account、/api/funds 对接）：
     positions(symbol PK, shares INT, cost DOUBLE, last_buy_date DATE, updated_at TIMESTAMP)
+    fund_positions(code PK, shares DOUBLE, cost DOUBLE, updated_at TIMESTAMP)
     account(id PK=1, cash DOUBLE)
 
 写入的表只有 positions 与 account（首次调用时自动建表）。
@@ -9,6 +10,7 @@
 """
 import math
 import os
+import re
 import sys
 import time
 
@@ -16,6 +18,7 @@ import duckdb
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import data_source
+import fund_source
 import realtime
 
 DB = data_source.DB
@@ -52,6 +55,14 @@ def ensure(con):
         CREATE TABLE IF NOT EXISTS account (
             id INTEGER PRIMARY KEY,
             cash DOUBLE NOT NULL
+        )
+    """)
+    con.execute("""
+        CREATE TABLE IF NOT EXISTS fund_positions (
+            code VARCHAR PRIMARY KEY,
+            shares DOUBLE NOT NULL,
+            cost DOUBLE NOT NULL,
+            updated_at TIMESTAMP
         )
     """)
 
@@ -202,3 +213,111 @@ def set_cash(v):
     finally:
         con.close()
     return cash
+
+
+def _validate_fund_shares(v):
+    try:
+        shares = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("基金份额必须为正数") from None
+    if not math.isfinite(shares) or shares <= 0:
+        raise ValueError("基金份额必须为正数")
+    return shares
+
+
+def _validate_fund_cost(v):
+    try:
+        cost = float(v)
+    except (TypeError, ValueError):
+        raise ValueError("成本净值必须为正数") from None
+    if not math.isfinite(cost) or cost <= 0:
+        raise ValueError("成本净值必须为正数")
+    return cost
+
+
+def _norm_fund_code(code):
+    value = str(code).strip()
+    if not re.fullmatch(r"\d{6}", value):
+        raise ValueError(f"无效基金代码: {code}")
+    return value
+
+
+def upsert_fund(query, shares, cost):
+    """新增或覆盖一笔基金持仓；query 可为 6 位代码或基金名称。"""
+    code = fund_source.resolve(query)
+    info = fund_source.info(code)            # 顺带校验代码存在并缓存名称/净值
+    shares = _validate_fund_shares(shares)
+    cost = _validate_fund_cost(cost)
+    con = connect()
+    try:
+        ensure(con)
+        con.execute("""
+            INSERT INTO fund_positions (code, shares, cost, updated_at)
+            VALUES (?, ?, ?, current_timestamp)
+            ON CONFLICT (code) DO UPDATE SET
+                shares = excluded.shares,
+                cost = excluded.cost,
+                updated_at = excluded.updated_at
+        """, [code, shares, cost])
+    finally:
+        con.close()
+    return {"code": code, "name": info["name"]}
+
+
+def remove_fund(code):
+    code = _norm_fund_code(code)
+    con = connect()
+    try:
+        ensure(con)
+        con.execute("DELETE FROM fund_positions WHERE code = ?", [code])
+    finally:
+        con.close()
+    return code
+
+
+def list_funds():
+    """列出基金持仓，按最新公布净值计算市值与盈亏（未扣赎回费）。
+
+    单只基金净值取不到时保留该行并写入 error，不静默丢掉或填假价格。
+    """
+    con = connect()
+    try:
+        ensure(con)
+        rows = con.execute(
+            "SELECT code, shares, cost, updated_at FROM fund_positions ORDER BY code"
+        ).fetchall()
+    finally:
+        con.close()
+
+    items = []
+    for code, shares, cost, updated in rows:
+        item = {"code": code, "name": code, "shares": float(shares),
+                "cost": float(cost), "updated_at": str(updated) if updated else None,
+                "nav": None, "nav_date": None, "change_pct": None,
+                "market_value": None, "pnl": None, "pnl_pct": None, "error": None}
+        try:
+            info = fund_source.info(code)
+            item.update(name=info["name"], nav=info["nav"],
+                        nav_date=info["nav_date"], change_pct=info["change_pct"])
+        except Exception as e:  # noqa: BLE001
+            item["error"] = f"{type(e).__name__}: {e}"
+        nav = item["nav"]
+        if nav is not None:
+            item["market_value"] = round(nav * item["shares"], 2)
+            item["pnl"] = round((nav - item["cost"]) * item["shares"], 2)
+            item["pnl_pct"] = (round((nav - item["cost"]) / item["cost"] * 100, 2)
+                               if item["cost"] else None)
+        items.append(item)
+
+    valued = [x for x in items if x["market_value"] is not None]
+    total_market = round(sum(x["market_value"] for x in valued), 2)
+    total_cost = round(sum(x["shares"] * x["cost"] for x in valued), 2)
+    total_pnl = round(total_market - total_cost, 2)
+    return {
+        "items": items,
+        "total_market": total_market,
+        "total_cost": total_cost,
+        "total_pnl": total_pnl,
+        "total_pnl_pct": round(total_pnl / total_cost * 100, 2) if total_cost else None,
+        "complete": len(valued) == len(items),
+    }
